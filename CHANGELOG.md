@@ -85,6 +85,10 @@ controller and FPGA unchanged; `controllerhf.so` rebuilt only for the build numb
   (58/58); `test/calib_display_sim.js` 4.6 expects "counts pp" / "counts dc" (44/44). Other node sims, `node --check`,
   `calib_test.c` 38/38, `trig_level_test` ALL PASS, `auto_set_c_sim` 70 OK.
 - Package `lock_in+pid-2.2.17-36-devbuild` (FPGA unchanged).
+- **Board test PASS** (RP2, Gen1 EEPROM format 1, 2026-11-26): titles after Raw Mode on → off, labels and typed
+  units of the build 35 rule, traces/Measure with HV, lock-in displays following the *Lock-in input*, scope Level
+  rounding, "counts pp", Raw Mode Measure, Config save/load. This build is released as **v2.2.17**. Note: with mixed
+  input ranges (one LV, one HV) in1-in2 uses the mean of the two LV calibrations.
 
 ### v2.2.17, 3rd commit (build 35) - Final calibration rule of the display: inputs calibrated, ctrl_A / ctrl_B with the DAC, everything else nominal
 
