@@ -14,7 +14,7 @@ the use of the App, its instruments and some suggested applications.
 
 ## Version 2.2.x (Ecosystem 2.0)
 
-Current version: **2.2.16** (branch `master`; package `archive/lock_in+pid-2.2.16-32-devbuild`).
+Current version: **2.2.17** (branch `master`; package `archive/lock_in+pid-2.2.17-33-devbuild`).
 
 This version is **based on the 0.2.x series (v0.2.4), but with the FPGA design built in Vivado 2020.1**,
 using the project structure of [RedPitaya-FPGA](https://github.com/RedPitaya/RedPitaya-FPGA)
@@ -79,6 +79,12 @@ Since 2026-10-15 the branch `master` holds the 2.x series; the 0.2.x series (FPG
   window and sends it again, and a `GET /data` does not change the time units. Same FPGA and C sources as v2.2.15;
   tested on RP2 (Force X with a retried POST 21/21). See [doc/Usage.md](doc/Usage.md#ramp-controller) and
   [doc/Structure.md](doc/Structure.md#time-window-of-the-plot-and-force-x).
+- 2.2.17: **calibration of the EEPROM in the universal format** (5 / 6: every STEMlab 125-14 **Gen2**, and Gen1 boards
+  recalibrated with the OS 2.x calibration App): before, IN1 read a constant > 30 V and IN2 ~0 V on those boards. The
+  old format 1 is read as before, the user zone and, if it is not valid, the factory zone; out-of-range values give
+  nominal ones and a warning next to the title of the page. The ADC offset is subtracted, as the official library (it
+  was added), and the LV range uses its own offset (format 1 with magic: `0x34`); on Gen2 the DAC full scale is 2 V.
+  Same FPGA. See the [CHANGELOG](CHANGELOG.md).
 - See the [CHANGELOG](CHANGELOG.md).
 
 ![Ramp Controller of v2.2.16: tab freq (100 Hz triangle, Amp. p-p 8000) and Lock osc. screen: the scope on Scan floor with the window 0 … T/2 = 4.992 ms (the rise of Ramp A, red; in1, blue, is the signal of the bench)](.README/ramp_controller_lock_osc_screen_v2.2.16.jpg)

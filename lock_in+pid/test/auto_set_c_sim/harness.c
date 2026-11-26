@@ -39,7 +39,7 @@
  *      SIM_AUTO=1 test/auto_set_c_sim/run.sh runs only section 10.
  *  11. v2.2.14: Raw Mode trigger level (lock_osc_raw_mode = 1): trig_level in ADC counts is written to the threshold
  *      register of the scope as it is (before: taken as volts, 100 counts -> 8191), with the calibration offset of the
- *      input selected by lock_oscA_sw / lock_oscB_sw (585 here: calib.c defaults) or none (internal signals); volts
+ *      input selected by lock_oscA_sw / lock_oscB_sw (585 here: EEPROM image of sim_eeprom_make(), the calib.c defaults up to 2.2.16) or none (internal signals); volts
  *      mode unchanged; AUTO in Raw Mode: level and Y range in counts (Y was clipped to +-1000) and a threshold near
  *      the middle of the signal. Runs after section 5 (instant acquisitions: sine +-3000 / +-1500 counts).
  *      v2.2.15 (11.10-11.15): the AUTO threshold at the middle of the signal in both modes with a calibration offset
@@ -47,7 +47,7 @@
  *      that follow (before: one offset above / below), level shown by the page = middle of the trace; Raw AUTO with a
  *      middle of half a count (-2.5): whole count -2 as the page shows it (before: level -2.5, page -2, register -3);
  *      half counts written by a remote client rounded as the page (Math.round); 11.16: the volts AUTO Y range in V with a
- *      normalized full scale other than 1 V (0.6543 V here: calib.c defaults; counts / 8192 before, x max_adc_norm now).
+ *      normalized full scale other than 1 V (0.6543 V here: EEPROM image of sim_eeprom_make(); counts / 8192 before, x max_adc_norm now).
  *
  * Build and run: test/auto_set_c_sim/run.sh [src dir]     (exit code 1 if a check fails)
  */
@@ -71,6 +71,38 @@
 /* ---------------------------------------------------------------- /dev/mem as plain memory */
 #define FAKE_FD 900
 static volatile osc_fpga_reg_mem_t *osc = NULL;
+
+/* v2.2.17: EEPROM image for src/calib.c (fake_hw.h maps its fopen() here). calib.c has nominal defaults now (1 V /
+ * 20 V, offset 0): the image holds the defaults of calib.c up to 2.2.16 (apps-free 0.9x), with which sections 5 and
+ * 11 were written: LV 0.6543 V (28101971), HV 14.56 V (625682246), offset at 0x18 / 0x1c = -585 (old layout without
+ * magic: one offset for LV and HV; v2.2.17 subtracts it as the official library, so the correction is +585 as
+ * before), DAC 1 V, DAC offsets 0 (0x3eac of the old defaults is beyond the sanity limit; the AWG is not used). */
+static char sim_eeprom[64] = "";
+static void sim_eeprom_make(void)
+{
+    unsigned char img[0x40];
+    uint32_t w[10] = { 28101971, 28101971, 625682246, 625682246, (uint32_t)-585, (uint32_t)-585,
+                       42949672, 42949672, 0, 0 };
+    int fd, i;
+    memset(img, 0, sizeof(img));
+    for(i = 0; i < 10; i++) {
+        img[8 + 4*i] = w[i] & 0xff;         img[9 + 4*i]  = (w[i] >> 8) & 0xff;
+        img[10 + 4*i] = (w[i] >> 16) & 0xff; img[11 + 4*i] = (w[i] >> 24) & 0xff;
+    }
+    strcpy(sim_eeprom, "/tmp/auto_set_c_sim_eeprom_XXXXXX");
+    fd = mkstemp(sim_eeprom);
+    if(fd < 0 || write(fd, img, sizeof(img)) != (ssize_t)sizeof(img)) {
+        printf("FAIL: can not write the EEPROM image\n");
+        exit(1);
+    }
+    close(fd);
+}
+FILE *fake_fopen(const char *path, const char *mode)
+{
+    if(strcmp(path, "/sys/bus/i2c/devices/0-0050/eeprom") == 0)
+        path = sim_eeprom;
+    return fopen(path, mode);
+}
 
 int fake_open(const char *path, int flags, ...)
 {
@@ -98,7 +130,7 @@ static double now_s(void);
 static void ring_tick(void);
 /* v2.3.18: 1 = "noise" instead of the sine: +-100 counts of white noise plus a 1200-count component with a period
  * of 12.4 samples (99 ns), as the "period" of ~93 ns that the auto-set found in the noise on the board. -585: the
- * default fe dc offset (calib.c, no EEPROM here), so that the corrected signal is centred at 0 (the period search
+ * fe dc offset of the EEPROM image of sim_eeprom_make(), so that the corrected signal is centred at 0 (the period search
  * of the auto-set compares raw samples with thresholds of corrected values: the amplitude must exceed the offset) */
 static volatile int sig_noise = 0;
 /* v2.2.15: amplitudes of the positive / negative half of the sine (3005: middle of half a count), and a log of the armed
@@ -626,6 +658,7 @@ int main(void)
     double dt;
 
     setvbuf(stdout, NULL, _IOLBF, 0);
+    sim_eeprom_make();
     if(rp_app_init() < 0) {
         printf("FAIL rp_app_init\n");
         return 1;
@@ -810,7 +843,7 @@ int main(void)
               abs(THR(osc->cha_thr) - (int)lroundf(get("trig_level"))) <= 1, "cha_thr %d, level %g",
               THR(osc->cha_thr), get("trig_level"));
         /* v2.2.15: the AUTO threshold at the middle of the signal in both modes, with the calibration offset of in1
-         * (585: calib.c defaults; RP2's offsets are 0). Sine +-3000 raw counts on CH1 (in1): middle 0 raw, +585 corrected.
+         * (585: EEPROM image of sim_eeprom_make(); RP2's offsets are 0). Sine +-3000 raw counts on CH1 (in1): middle 0 raw, +585 corrected.
          * The period search of the AUTO is its first acquisition with a trigger source other than immediate (1) after its
          * immediate ones (the scope may still acquire in Auto with the level of before when the POST arrives). */
         {
@@ -1204,5 +1237,6 @@ only9:
     fpga_run = 0;
     pthread_join(th, NULL);
     printf("%d OK, %d FAIL\n", oks, fails);
+    unlink(sim_eeprom);
     _exit(fails ? 1 : 0);     /* no rp_app_exit(): it would look for streaming processes in /proc */
 }

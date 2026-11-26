@@ -451,6 +451,8 @@ static rp_app_params_t rp_main_params[PARAMS_NUM+1] = {
     { "scope_acq_state"               ,      0, 0, 1,            0,            4 },
     { "scope_acq_gen"                 ,      0, 0, 1,           -1,     16777216 },
     { "sig_gen"                       ,      0, 0, 1,           -1,     16777216 },
+    /* v2.2.17: calibration in use (src/calib.h): 0 user zone of the EEPROM, 1 factory zone, 2 nominal values */
+    { "calib_status"                  ,      2, 0, 1,            0,            2 },
 
     { /* Must be last! */
         NULL, 0.0, -1, -1, 0.0, 0.0 }
@@ -499,11 +501,9 @@ int rp_app_init(void)
 {
     fprintf(stderr, "Loading scope (with gen+pid+lock extensions) version %s-%s.\n", VERSION_STR, REVISION_STR);
 
-    rp_default_calib_params(&rp_main_calib_params);
-    if(rp_read_calib_params(&rp_main_calib_params) < 0) {
-        fprintf(stderr, "rp_read_calib_params() failed, using default"
-                " parameters\n");
-    }
+    /* v2.2.17: decodes the old and the universal (5 / 6, Gen2 boards) formats; without a valid calibration it fills
+     * nominal values and says so on stderr (one line "Calibration: ..." in any case) */
+    rp_read_calib_params(&rp_main_calib_params);
 
     TRACE("LOLO(rp_app_init): Now: rp_osc_worker_init\n");
 
@@ -1213,6 +1213,8 @@ int rp_get_params(rp_app_params_t **p)
         rp_main_params[SCOPE_ACQ_GEN_PARAM  ].value = (float)acq_gen;
         rp_main_params[SIG_GEN_PARAM        ].value = (float)rp_osc_get_signals_gen();
     }
+    /* v2.2.17: calibration in use (read only; the page warns when it is not the user zone) */
+    rp_main_params[CALIB_STATUS_PARAM].value = (float)rp_main_calib_params.source;
     for(i = 0; i < PARAMS_NUM; i++) {
         int p_strlen = strlen(rp_main_params[i].name);
         p_copy[i].name = (char *)malloc(p_strlen+1);

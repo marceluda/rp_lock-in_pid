@@ -16,7 +16,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Oscilloscope+lock-in+PID (v2.2.16)</title>
+  <title>Oscilloscope+lock-in+PID (v2.2.17)</title>
   <link href="../assets/bootstrap-3.0.0/css/bootstrap.css" rel="stylesheet" type="text/css">
   <link href="../assets/style.css?6" rel="stylesheet" type="text/css">
   <script src="../assets/bootstrap-3.0.0/js/jquery.js"></script>
@@ -260,7 +260,8 @@
                        'lock_oscA,lock_oscB,lock_X,lock_Y,lock_F1,lock_F2,lock_F3,lock_sqX,lock_sqY,lock_sqF,'+
                        'lock_cnt_clk,lock_cnt_clk2,lock_pidA_in,lock_pidA_out,lock_ctrl_A,lock_pidB_in,lock_pidB_out,'+
                        'lock_ctrl_B,'+
-                       'scope_gen,scope_acq_state,scope_acq_gen,sig_gen').split(',');  // v2.2.9: read-only scope state (lock_in+pid_harmonic 2.3.23)
+                       'scope_gen,scope_acq_state,scope_acq_gen,sig_gen,'+  // v2.2.9: read-only scope state (lock_in+pid_harmonic 2.3.23)
+                       'calib_status').split(',');  // v2.2.17: calibration in use (0 user zone, 1 factory zone, 2 nominal)
   // Unsent user changes. A change made while a POST is in flight only sets send_que; the POST (or GET) response
   // then calls loadParams(), which used to overwrite params.local with the server values and the queued
   // sendParams() found nothing to send (the 2nd of two quick changes was lost). unsent_base holds the values
@@ -5373,10 +5374,21 @@
 
   // keep_unsent: true for server responses (POST/GET), keeps the unsent user changes in params.local and in
   // the controls (params.original keeps the server values, so the next sendParams() sends them)
+  // v2.2.17: warning when the controller does not use the user calibration of the EEPROM (src/calib.c: format not
+  // recognised or values out of range -> factory zone or nominal values; the line "Calibration: ..." of the log says why)
+  function calibWarn(status) {
+    var s = Number(status), t = '';
+    if(s === 2) t = 'Calibration not recognised: using nominal values (1 V / 20 V)';
+    else if(s === 1) t = 'User calibration not valid: using the factory calibration';
+    $('#calib_warn').text(t).attr('title', t ? 'See the line "Calibration: ..." of the log of the App '+
+                                         '(/var/log/redpitaya_nginx/debug.log)' : '').toggle(t !== '');
+  }
+
   function loadParams(orig_params, keep_unsent) {
     if(! $.isPlainObject(orig_params)) {
       return;
     }
+    if(orig_params.calib_status !== undefined) calibWarn(orig_params.calib_status);
 
     // Keys missing in orig_params (a config of another App or of an older version, e.g. without lock_lpf_*):
     // keep the current values, so their controls and params.local do not change. .val(undefined) used to leave
@@ -7318,7 +7330,8 @@
     <div class="container">
       <a id="btn_exit" class="pull-left" href="/index.html"><span class="glyphicon glyphicon-chevron-left" title="Exit" alt="Exit"></span></a>
       <img class="logo pull-left" src="../assets/images/logo_white.png">
-      <h2 class="page-title">Oscilloscope+Lock-in+PID (v2.2.16)</h2>
+      <!-- v2.2.17: #calib_warn: calibration of the board not recognised (src/calib.c, read-only param calib_status), see calibWarn() -->
+      <h2 class="page-title">Oscilloscope+Lock-in+PID (v2.2.17) <small id="calib_warn" style="display:none; color:#ffcc66;"></small></h2>
     </div>
   </div>
   <div class="container">

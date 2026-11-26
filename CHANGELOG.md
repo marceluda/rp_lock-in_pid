@@ -1,6 +1,68 @@
 
 # Devbuild  changes
 
+## v2.2.17 - 2026-11-26 - Calibration of the EEPROM in the universal format (5 / 6, STEMlab 125-14 Gen2), ADC offset subtracted, LV offset, Gen2 DAC full scale (C controller + a warning on the page; FPGA unchanged)
+
+Bug reported by a user of a **STEMlab 125-14 Pro v2.0 (Gen2)** with OS 2.07-48: with IN1 / IN2 in LV and nothing
+connected the scope showed IN1 at a constant > 30 V and IN2 at ~0 V, and a known voltage was not measured right (the
+official oscilloscope measured it right). Diagnosis in `reportes/gen2_resultados.md` (folder of the Apps): the
+calibration of that board is stored in the **universal format 6** (both zones of the EEPROM), and `src/calib.c` read
+40 bytes at `0x0008` with the layout of `apps-free/scope` (2013) whatever the format: IN1 LV full scale 29.5 V with an
+offset of 262179 counts (saturated), IN2 LV 3.1 mV, OUT1 96.7 V. The raw ADC counts of the board were right
+($\pm 25$ counts with the inputs open). Also on Gen1 boards whose user zone was rewritten by the calibration App of
+the OS 2.x (reset → format 6, factory reset → format 5, `calib -dn` / `-in6`).
+
+- FIXED **`src/calib.c` reads the format of the EEPROM** (byte 0 = `dataStructureId`), as the official library
+  (`rp-api/api-hw-calib`, Release-2025.2), without linking it (pure C, read only):
+  - **5 / 6 (universal):** 8-byte header and `count` items `{u16 id; i32 value}`; ids 9 / 11 (ADC gain LV), 10 / 12
+    (offset LV), 17 / 19 (gain HV), 18 / 20 (offset HV), 1 / 3 (DAC gain), 2 / 4 (DAC offset). `gainCalc` =
+    value / ($2^{28}/100$); full scales in the units of the App: LV = 16 · value, HV = 320 · value (exact). The Gen2 of
+    the report: LV 1.1466 / 1.1464 V, HV 28.92 / 28.91 V, LV offsets 0 / −6, HV offsets 1 / −5, OUT 2.321 / 2.323 V
+    (2 V / `gainCalc`), DAC offsets 290 / 301.
+  - **1 or no header (old 125-14 layout):** as before; with a valid `magic` (`0xAABBCCDD` / `0xDDCCBBAA`, at `0x30`) the
+    offset of the **LV** range is `fe_chX_hi_offs` (`0x34` / `0x38`) and the one at `0x18` / `0x1c` is the HV one;
+    without it (0.9x) the single offset is used for both ranges.
+  - The **user zone** (`0x0000`) is used; if it is not valid, the **factory zone** (`0x1c00`); if neither is,
+    **nominal values** (1 V / 20 V, offsets 0, DAC 1 V or 2 V). Valid = known format and plausible values: LV full
+    scale 0.5 … 2 V, HV 10 … 40 V, DAC 0.5 … 3 V, offsets within ±1000 counts (an erased or corrupt zone, or the
+    universal format read as the old one, gives 100 V or 29 V full scales). One line `Calibration: …` in the log of
+    the App (`/var/log/redpitaya_nginx/debug.log`) with the zone, the format, `hw_rev` and the values (offsets as stored
+    in the EEPROM), plus the reason when a zone was rejected.
+  - Model from `hw_rev=` of the U-Boot environment of the EEPROM (`0x1800`): `…_v2.0` = Gen2, DAC chip full scale 2 V
+    (`be_chX_fs` = 2 V / `gainCalc`, and 2× the full scale of the old layout); otherwise 1 V as before.
+- FIXED **sign of the ADC offset**: the official library subtracts the stored offset (`convert.hpp`:
+  $V = (n_\mathrm{raw} - \mathrm{offset})\cdot\mathrm{gainCalc}\cdot 1\,\mathrm{V}/8192\cdot(1\,\vert\,20)$, also
+  `rpbase` 0.95); `apps-free/scope` and this App added it. The fields `fe_chX_dc_offs*` of `rp_calib_params_t` now hold
+  the correction added by `fpga.c` / `worker.c` (−offset), so the conversion code is unchanged. On RP2 (Gen1, format 1)
+  IN2 open reads +22.8 counts in Raw Mode with a stored LV offset of +20: the subtraction centres it at 0.
+- FIXED **offset of the LV range**: `worker.c` takes the offset of the input shown (`lock_oscA_sw` / `lock_oscB_sw` = in1
+  / in2; none for internal signals) in the range of the channel (`gain_ch1` / `gain_ch2`, the same choice as its full
+  scale): `rp_calib_adc_offs()`. Before, the HV offset (`0x18`) was used in both ranges.
+- CHANGED nominal values (`rp_default_calib_params()`): 1 V / 20 V, offsets 0, DAC 1 V (they were the 0.6543 V /
+  14.56 V / offset 585 of apps-free 0.9x, used when the EEPROM could not be read).
+- ADDED read-only parameter **`calib_status`** (0 user zone, 1 factory zone, 2 nominal) and a small warning next to the
+  title of the page when it is not 0 ("Calibration not recognised: using nominal values (1 V / 20 V)" / "User
+  calibration not valid: using the factory calibration").
+- **What changes on a Gen1 board with format 1 (RP2):** full scales and DAC identical; LV offset of IN1 +210 counts
+  (+25.6 mV: stored −210, subtracted; before 0), IN2 −20 counts (−2.4 mV); HV unchanged (stored 0). On a board with a
+  single 0.9x offset (no magic) the offset changes sign in both ranges.
+- Not changed: the levels of the page in mV (ramp, set points, lock in/out, trigger in counts) still use
+  8192 counts = 1 V (no calibration), as the Python scripts of `py/` (`lock_from_registers.py`). On a Gen2 the DAC gives
+  about 2 V / `gainCalc` for 8192 counts in Hi-Z (2.32 V on the board of the report), so the output labels are low by
+  that factor, and the inputs read in counts are 1.15× (LV). The AWG of `generate.c` (which uses `be_chX_*`) is not
+  used by this App. `resources/remote_control/` (`control_hugo.py`, `example.py`, `example_calibration.py`) parses
+  `calib -r -v` with the names of format 1 and adds `FE_CHX_DC_offs`: format 1 only; `example_calibration.py` writes
+  the EEPROM (`calib -w`) and must not be used on a board with format 5 / 6 (doc/Remote.md).
+- Tests: new `test/calib_test.c` (host, linked with `src/calib.c` and `src/fpga.c`): EEPROM images built from the `od`
+  dumps of the Gen2 board (both zones) and of RP2 (user format 1 with magic, factory without), garbage / zeros / erased /
+  short images, corrupt universal zones (count 65535, a gain missing, offset 5000), Gen2 read as format 1, missing file:
+  values, sources and flags as above, and the scope volts of `osc_fpga_cnv_cnt_to_v()` equal to the official formula
+  (Gen2 $1.1\times10^{-7}$ V, RP2 exact): PASS 38/38. `test/auto_set_c_sim/` now feeds `calib.c` an EEPROM image with
+  the old defaults (0.6543 V, correction +585) through `fake_fopen()`: 64 OK. `trig_level_test.c` and the 15 node sims
+  pass.
+- `controllerhf.so` rebuilt; FPGA unchanged (`fpga.bit.bin` `3ba3b00a…`, `red_pitaya.bit` `963dc38d…`).
+  Package `lock_in+pid-2.2.17-33-devbuild`.
+
 ## v2.2.16 - 2026-11-13 - Ramp Controller of lock_in+pid_plus 2.2.0 (as lock_in+pid_harmonic 2.3.31): tabs period / freq, Ramp period in s / ms, Lock osc. screen, Reset zoom whole / half, no stale Force X (web page only, no FPGA / C change)
 
 Port of the Ramp Controller of `rp_lock-in_pid_plus` v2.2.0, taken from its port to `rp_lock-in_pid_h` v2.3.31

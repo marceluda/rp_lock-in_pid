@@ -49,7 +49,7 @@ typedef struct rp_osc_meas_res_s {
 /* Parameters indexes - these defines should be in the same order as
  * rp_app_params_t structure defined in main.c */
 //define PARAMS_NUM        81
-#define PARAMS_NUM        225   /* v2.2.9: + 4 read-only scope state params (SCOPE_GEN_PARAM ...) */
+#define PARAMS_NUM        226   /* v2.2.9: + 4 read-only scope state params (SCOPE_GEN_PARAM ...); v2.2.17: + calib_status */
 #define MIN_GUI_PARAM     0
 #define MAX_GUI_PARAM     1
 #define TRIG_MODE_PARAM   2
@@ -292,6 +292,7 @@ typedef struct rp_osc_meas_res_s {
 #define SCOPE_ACQ_STATE_PARAM  222
 #define SCOPE_ACQ_GEN_PARAM    223
 #define SIG_GEN_PARAM          224
+#define CALIB_STATUS_PARAM     225   /* v2.2.17: 0 user zone, 1 factory zone, 2 nominal (src/calib.h) */
 
 
 /* Defines from which parameters on are AWG parameters (used in set_param() to

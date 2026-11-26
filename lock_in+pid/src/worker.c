@@ -63,6 +63,18 @@ int                  *rp_fpga_cha_signal, *rp_fpga_chb_signal;
 /* Calibration parameters read from EEPROM */
 rp_calib_params_t *rp_calib_params = NULL;
 
+/* v2.2.17: ADC offset correction (counts added to the raw samples) of scope channels A and B: the one of the input
+ * shown (lock_oscA_sw / lock_oscB_sw = 1 in1, 2 in2; 0 for internal signals) in the range of the channel (gain_ch1 /
+ * gain_ch2: 0 LV, 1 HV, the same choice as its full scale). Before, the HV offset of the EEPROM was used in both ranges
+ * and added with the wrong sign (see calib.h). */
+static void rp_osc_calib_dc_offs(int32_t *cha_offs, int32_t *chb_offs)
+{
+    *cha_offs = rp_calib_adc_offs(rp_calib_params, (int)rp_osc_params[LOCK_OSCA_SW].value,
+                                  rp_osc_params[GAIN_CH1].value != 0);
+    *chb_offs = rp_calib_adc_offs(rp_calib_params, (int)rp_osc_params[LOCK_OSCB_SW].value,
+                                  rp_osc_params[GAIN_CH2].value != 0);
+}
+
 /* v2.3.23: reader of a long acquisition (rp_osc_long_rd_*(), see there) */
 typedef struct rp_osc_long_rd_s {
     int       trig_ptr;     /* buffer address of the trigger sample (s = 0) */
@@ -638,19 +650,7 @@ void *rp_osc_worker_thread(void *args)
             continue;
         }
 
-        if( rp_osc_params[LOCK_OSCA_SW].value==1 )
-            fe_ch1_dc_offs=rp_calib_params->fe_ch1_dc_offs;
-        else if( rp_osc_params[LOCK_OSCA_SW].value==2 )
-            fe_ch1_dc_offs=rp_calib_params->fe_ch2_dc_offs;
-        else
-            fe_ch1_dc_offs=0;
-
-        if( rp_osc_params[LOCK_OSCB_SW].value==1 )
-            fe_ch2_dc_offs=rp_calib_params->fe_ch1_dc_offs;
-        else if( rp_osc_params[LOCK_OSCB_SW].value==2 )
-            fe_ch2_dc_offs=rp_calib_params->fe_ch2_dc_offs;
-        else
-            fe_ch2_dc_offs=0;
+        rp_osc_calib_dc_offs(&fe_ch1_dc_offs, &fe_ch2_dc_offs);
 
         /* v2.3.23: new parameters that do not change the acquisition in progress (same state): resume it */
         if(new_params) {
@@ -979,14 +979,7 @@ int rp_osc_decimate(float **cha_signal, int *in_cha_signal,
     int32_t  fe_ch2_dc_offs=0;
 
     // if oscilloscope channels are in in1 or in2, make offset correction
-    if( rp_osc_params[LOCK_OSCA_SW].value==1 )
-        fe_ch1_dc_offs=rp_calib_params->fe_ch1_dc_offs;
-    if( rp_osc_params[LOCK_OSCA_SW].value==2 )
-        fe_ch1_dc_offs=rp_calib_params->fe_ch2_dc_offs;
-    if( rp_osc_params[LOCK_OSCB_SW].value==1 )
-        fe_ch2_dc_offs=rp_calib_params->fe_ch1_dc_offs;
-    if( rp_osc_params[LOCK_OSCB_SW].value==2 )
-        fe_ch2_dc_offs=rp_calib_params->fe_ch2_dc_offs;
+    rp_osc_calib_dc_offs(&fe_ch1_dc_offs, &fe_ch2_dc_offs);
 
     /* If illegal take whole frame */
     if(t_stop <= t_start) {
@@ -1181,14 +1174,7 @@ static int rp_osc_long_rd_read(rp_osc_long_rd_t *rd, int done,
     int32_t fe_ch1_dc_offs = 0, fe_ch2_dc_offs = 0;
 
     // if oscilloscope channels are in in1 or in2, make offset correction
-    if( rp_osc_params[LOCK_OSCA_SW].value==1 )
-        fe_ch1_dc_offs=rp_calib_params->fe_ch1_dc_offs;
-    if( rp_osc_params[LOCK_OSCA_SW].value==2 )
-        fe_ch1_dc_offs=rp_calib_params->fe_ch2_dc_offs;
-    if( rp_osc_params[LOCK_OSCB_SW].value==1 )
-        fe_ch2_dc_offs=rp_calib_params->fe_ch1_dc_offs;
-    if( rp_osc_params[LOCK_OSCB_SW].value==2 )
-        fe_ch2_dc_offs=rp_calib_params->fe_ch2_dc_offs;
+    rp_osc_calib_dc_offs(&fe_ch1_dc_offs, &fe_ch2_dc_offs);
 
     hi = rd->written - 1;
     lo = rd->written - OSC_FPGA_SIG_LEN + RP_OSC_RD_MARGIN;
@@ -1346,14 +1332,7 @@ int rp_osc_auto_set(rp_app_params_t *orig_params,
     float max_adc_norm = osc_fpga_calc_adc_max_v(rp_calib_params->fe_ch1_fs_g_hi, 0);
 
     // if oscilloscope channels are in in1 or in2, make offset correction
-    if( rp_osc_params[LOCK_OSCA_SW].value==1 )
-        fe_ch1_dc_offs=rp_calib_params->fe_ch1_dc_offs;
-    if( rp_osc_params[LOCK_OSCA_SW].value==2 )
-        fe_ch1_dc_offs=rp_calib_params->fe_ch2_dc_offs;
-    if( rp_osc_params[LOCK_OSCB_SW].value==1 )
-        fe_ch2_dc_offs=rp_calib_params->fe_ch1_dc_offs;
-    if( rp_osc_params[LOCK_OSCB_SW].value==2 )
-        fe_ch2_dc_offs=rp_calib_params->fe_ch2_dc_offs;
+    rp_osc_calib_dc_offs(&fe_ch1_dc_offs, &fe_ch2_dc_offs);
 
 
     /* Channel to be used for auto-algorithm:

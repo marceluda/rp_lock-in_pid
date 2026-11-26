@@ -174,13 +174,21 @@ rp.plot(); rp.save()
 | `osc_trig_fire()`, `get_curv()`, `plot()`, `save()`, `load()` | scope acquisition and data handling |
 | `counter_*()` | tick counter (`read_ctrl[1]`, `cnt_clk*`) |
 | `start_streaming()`, `stop_streaming()` | register logger with `py/data_dump.py` + `nc` |
-| `get_adc_dac_calib()`, `set_adc_dac_calib()` | read / write the calibration with `/opt/redpitaya/bin/calib` |
+| `get_adc_dac_calib()`, `set_adc_dac_calib()` | read / write the calibration with `/opt/redpitaya/bin/calib` (format 1 only, see below) |
 
 Known problems of the SSH version (reported to devAgent, not fixed): the default `AppName` is `'lock-in_pid'` (the App
 folder is `lock_in+pid`); `loadApp()` runs `py/load_app.py` and `osc_trig_fire(wait=True)` runs `py/wait_trig.py`,
 which do not exist; `osc_trig_fire()` writes `TrgSrc` with `py/osc.py` without the 2.0 trigger unlock (0x94), so on the
 2.0 scope it may not trigger again after a first acquisition unless the controller unlocked it (a confirmar); its
 decimation list lacks 524288; the docstring of `get_curv()` says the time step is `8 ns · 2**dec` (it is `8 ns · dec`).
+
+**Calibration (v2.2.17):** `get_adc_dac_calib()` parses `calib -r -v` with the field names of the old format 1
+(`FE_CH1_FS_G_HI`, `FE_CH1_DC_offs` …) and `get_curv()` / `example.py` convert with
+`(raw + FE_CHX_DC_offs) · FE_CHX_FS_G_HI`: the LV full scale with the HV offset, added. The App (since v2.2.17) and the
+official library subtract the offset and use the LV offset (`FE_CHX_DC_offs_HI` in `calib -rv`) in LV. On a board with
+the universal format 5 / 6 (every STEMlab 125-14 Gen2) `calib -r -v` prints other names and these methods do not work.
+`example_calibration.py` / `set_adc_dac_calib()` **write the EEPROM** (`calib -w`) in format 1 with the sign of the old
+App: do not use them on a board with format 5 / 6, nor without a backup (`calib -rb > backup.bin`).
 
 ## Recipes
 
