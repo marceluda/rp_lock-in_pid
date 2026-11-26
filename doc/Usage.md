@@ -73,7 +73,7 @@ The mouse wheel over a number field changes it by 1 (SHIFT ×10, CTRL ×100); **
 | Stop | Stops the acquisition. |
 | Save Data | Plot data as Python/Numpy, Matlab/Octave or CSV ([Saving data](#saving-data)). |
 | Config | Save / load configurations ([below](#saving-and-loading-configurations)). |
-| Raw Mode | Values in counts instead of volts (also in the lock-in displays). Also the *Level* of the scope trigger (field, slider and line; −8192 … 8191, unit `counts`): switching Raw Mode converts it (counts = V × 8192 / full scale) and sets Y to −8192 … 8192 / −1 … 1 V. Before v2.2.14 the level in Raw Mode was taken as volts by the controller (Normal / Single did not trigger). |
+| Raw Mode | Values in counts instead of volts (also in the lock-in displays). Also the *Level* of the scope trigger (field, slider and line; −8192 … 8191, unit `counts`): switching Raw Mode converts it (counts = V × 8192 / full scale) and sets Y to −8192 … 8192 / −1 … 1 V. Before v2.2.14 the level in Raw Mode was taken as volts by the controller (Normal / Single did not trigger). **Since v2.2.17 Raw Mode shows the plain integers of the FPGA everywhere, without calibration offset or scale**: traces, the Measure table (Min / Max / Avg added the calibration offset of the input up to 2.2.17-33), the mV labels of the ramp, set points and level trigger (they show `counts`), the lock-in displays (X, Y, R, F1..F3, sqX.. are the 28-bit registers; they were divided by 2048) and the Y range of the plot (`counts`). See [Volts in the display: calibration](#volts-in-the-display-calibration-v2217). |
 | Averaging | Average inside the decimation. |
 | **AUTO** | Auto-set of the scope in the controller (time range, trigger, Y range). Ends a lock capture. Not the same as *Autoscale*. The trigger level is set to the middle of the signal (since v2.2.15 also with a calibration offset of the input; whole counts in Raw Mode). |
 
@@ -500,6 +500,50 @@ Since v2.2.9 (port of lock_in+pid_harmonic v2.3.23, see the CHANGELOG):
 - (FPGA) A time trigger armed after the ramp was stopped (e.g. right after releasing a lock) waits for the next
   scan floor instead of firing in the middle of the scan.
 
+## Volts in the display: calibration (v2.2.17)
+
+The FPGA works with integers (14-bit counts, $-8192 \ldots 8191$). What one count is in volts depends on the board:
+the gain of each input (LV / HV jumpers), its offset and the full scale of each DAC are stored in the EEPROM. Since
+v2.2.17 the page and the scope use that calibration **only for what they show** (and for the integer that a voltage
+typed with units gives): the FPGA gets exactly the same integers as before for the same settings.
+
+A value $n$ of a signal is shown as
+
+$$
+V = (n + c)\,\frac{k}{8192}
+$$
+
+with $k$ the voltage of 8192 counts and $c$ a correction in counts, chosen by the kind of signal (same rules in the
+controller, `src/sig_scale.h`, for the traces, the Measure table and the scope trigger, and in the page, block
+`[CALIB DISPLAY]` of `index.html`, for the labels):
+
+| Signal | $k$ | $c$ |
+|---|---|---|
+| in1, in2 (direct readings) | full scale of that input in its range (*Gain settings*: Channel 1 = IN1, Channel 2 = IN2) × probe attenuation | ADC offset of that input and range |
+| Internal signals: error, in1-in2, signal_i, Xo … sqFo, PID inputs taken from them, references not routed to an output, the lock-in displays | mean of the IN1 and IN2 full scales of the range in use (× probe). IN1 and IN2 with different range or probe: mean of the LV full scales (approximate) | 0 (demodulated / mixed signals: the ADC offset is not theirs) |
+| Outputs: ctrl_A, Ramp A, PID A out, aux_A and the B ones (also a PID input taken from Ramp A / aux_A) | full scale of the DAC of the output they go to (*Out1* / *Out2*; chain A: ctrl_A, Ramp A, PID A out, aux_A), else OUT1 for A and OUT2 for B | −DAC offset only for the signal that is the integer of the DAC and, for ctrl_A / ctrl_B, also for its ramp (ctrl = ramp + PID out: the offset is counted once). Otherwise 0 |
+| References (sin_ref, cos_1f…, sq_ref…) routed directly to Out1 / Out2 | full scale of that DAC | −DAC offset |
+
+- **Labels of the page:** Ramp hig / low lim (scale of Ramp A), mVpp ($k$ only) and mVdc, the *freq* tab (Amp. p-p: $k$
+  only; Offset, low, high: with $c$), PID A / B set point (scale of the PID input chosen by its switch), $V_\mathrm{trg}$
+  of the level trigger (scale of its *Signal for trigger*), the lock-in displays (internal factor).
+- **Typed voltages** (*Level trigger*, *Amp. p-p*, *Offset*, click on the plot for the level trigger) are converted with
+  the same scale: $n = \mathrm{round}(V \cdot 8192 / k - c)$, so the integer that the FPGA gets is the one that gives the
+  voltage typed (within half a count). Plain numbers are counts as always. Also in Raw Mode.
+- **Raw Mode:** no scale and no offset anywhere: the labels show the integers (`counts`).
+- **Gen1 boards (format 1, e.g. RP2):** inputs 1.0000 V / 20 V as before (the labels of internal signals change by
+  $8192/8191$); **outputs: the DAC full scale of the EEPROM, 1.0489 V on RP2, so their labels and traces show 4.9 %
+  more than up to 2.2.17-33** (5000 counts: 640 mV, it was 610 mV). On a board without calibration: nominal values
+  (1 V / 20 V, DAC 1 V; 2 V on Gen2), the same labels as before.
+- **Gen2 (STEMlab 125-14 v2.0, format 5 / 6):** LV ≈ 1.15 V, HV ≈ 28.9 V and DAC ≈ 2.32 V (Hi-Z) per 8192 counts, DAC
+  offsets of ≈ 300 counts (≈ 82 mV).
+- **Configs and Python:** the parameters of the lock-in, ramp, PIDs and level trigger are integers in the configs and
+  in the registers, so a config saved on one board loads the same integers on another (the volts shown differ by the
+  calibration of each board). The scope *Level* (volts mode) and the Y zoom are saved in volts. The Python scripts of
+  `py/` still use 8192 counts = 1 V.
+- The scope channel that shows in2 uses the range of IN2 (*Channel 2*) since v2.2.17; it used the settings of its own
+  channel (*Channel 1* for OscA). The scale of a scope channel follows Out1 / Out2 and the PID input switches too.
+
 ## Typing values with units
 
 The **Time trigger** and **Level trigger** fields of *Lock Control → config* are text fields that accept a number
@@ -508,7 +552,7 @@ with a unit (v2.2.6, from lock_in+pid_harmonic v2.3.16; `parseTrigTime()`, `pars
 | Field | Without unit | Units | Range | Examples (tested on the board, v2.2.6) |
 |---|---|---|---|---|
 | Time trigger | ticks of 8 ns | `s`, `ms`, `us` (`µs`), `ns`, `tick(s)` | 0 .. 4294967295 (34.36 s); larger values are clamped | `16.58 ms` → 2072500, `20 s` → 2500000000, `40 s` → 4294967295 |
-| Level trigger | counts | `V`, `mV`, `count(s)` | −8192 .. 8191 | `0.1 V` → 819, `120 mV` → 983, `5085` → 5085 |
+| Level trigger | counts | `V`, `mV`, `count(s)` | −8192 .. 8191 | `0.1 V` → 819, `120 mV` → 983, `5085` → 5085 (v2.2.17: volts with the calibration of the trigger signal, see [above](#volts-in-the-display-calibration-v2217); the examples are for 1 V / 8192 counts) |
 
 An empty or invalid text (`abc`) is not sent: a red hint appears and the last value comes back. Values above $2^{24}$
 ticks (134 ms) go through the float parameters of the controller and are rounded to the float32 grid (≤ 1 µs).

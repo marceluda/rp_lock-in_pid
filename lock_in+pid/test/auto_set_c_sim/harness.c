@@ -48,6 +48,9 @@
  *      middle of half a count (-2.5): whole count -2 as the page shows it (before: level -2.5, page -2, register -3);
  *      half counts written by a remote client rounded as the page (Math.round); 11.16: the volts AUTO Y range in V with a
  *      normalized full scale other than 1 V (0.6543 V here: EEPROM image of sim_eeprom_make(); counts / 8192 before, x max_adc_norm now).
+ *      v2.2.17 (2nd commit, 11.17-11.21): Measure in Raw Mode without the calibration correction (raw integers), in volts
+ *      with it; scale of the signal of the scope channel (src/sig_scale.h): ctrl_A with the DAC full scale, in2 on CH1 with
+ *      the range of IN2; the read-only calib_* params of the page.
  *
  * Build and run: test/auto_set_c_sim/run.sh [src dir]     (exit code 1 if a check fails)
  */
@@ -914,6 +917,38 @@ int main(void)
                 check("11.15 Raw: levels with a fraction (remote client) -> threshold = Math.round as the page (-2.5 -> -2; before: -3)",
                       okh, "%s", msg);
             }
+        }
+        /* v2.2.17 (2nd commit): Measure in Raw Mode = the raw integers (it added the calibration correction: Avg +146
+         * with the trace at -63 on RP2), and the scale of the signal of each scope channel (src/sig_scale.h) */
+        {
+            float mx, mn, fs_in1 = 28101971 / 4294967296.0f * 100;   /* IN1 LV of the image: 0.6543 V */
+            post("trig_mode", 0.0, "trig_level", 0.0, "lock_oscA_sw", 1.0, "lock_oscB_sw", 2.0, "lock_osc_raw_mode", 1.0, NULL);
+            usleep(400000);
+            mx = get("meas_max_ch1"); mn = get("meas_min_ch1");
+            check("11.17 Raw Mode Measure of in1 (correction 585): max / min of the raw sine +3000 / -3000 (before: +3585 / -2415)",
+                  fabsf(mx - 3000) <= 5 && fabsf(mn + 3000) <= 5, "max %g, min %g, avg %g", mx, mn, get("meas_avg_ch1"));
+            post("lock_osc_raw_mode", 0.0, NULL);
+            usleep(400000);
+            mx = get("meas_max_ch1");
+            check("11.18 volts Measure of in1: max = (3000 + 585) x 0.6543 V / 8192 (correction kept in volts)",
+                  fabsf(mx - 3585 * fs_in1 / 8192) <= 5 * fs_in1 / 8192, "max %.5f V, expected %.5f V", mx, 3585 * fs_in1 / 8192);
+            post("lock_oscA_sw", 4.0, "lock_out1_sw", 12.0, NULL);   /* ctrl_A on OUT1: DAC 1 V of the image, offset 0 */
+            usleep(400000);
+            mx = get("meas_max_ch1");
+            check("11.19 CH1 = ctrl_A: full scale of the DAC (1 V; it was the IN1 one, 0.6543 V): scale_ch1 = 1 / 0.6543, max = 3000 / 8192 V",
+                  fabsf(get("scale_ch1") - 1 / fs_in1) < 1e-3 && fabsf(mx - 3000.0f / 8192) <= 5.0f / 8192,
+                  "scale_ch1 %.5f, max %.5f V", get("scale_ch1"), mx);
+            post("lock_oscA_sw", 2.0, "gain_ch1", 1.0, "gain_ch2", 0.0, NULL);   /* CH1 = in2, IN1 HV, IN2 LV */
+            usleep(200000);
+            check("11.20 CH1 = in2 with IN1 HV / IN2 LV: full scale of IN2 LV (scale_ch1 1; it took gain_ch1: 14.56 / 0.6543)",
+                  fabsf(get("scale_ch1") - 1) < 1e-4, "scale_ch1 %.5f", get("scale_ch1"));
+            check("11.21 read-only calib_* of the page: IN1 LV 0.6543 V, HV 14.56 V, correction 585, OUT1 1 V offset 0",
+                  fabsf(get("calib_in1_lv") - fs_in1) < 1e-4 && fabsf(get("calib_in1_hv") - 14.568f) < 1e-2 &&
+                  get("calib_in1_offs_lv") == 585 && get("calib_in1_offs_hv") == 585 && fabsf(get("calib_out1_fs") - 1) < 1e-6 &&
+                  get("calib_out1_offs") == 0, "in1 %g / %g V, offs %g / %g, out1 %g V offs %g", get("calib_in1_lv"),
+                  get("calib_in1_hv"), get("calib_in1_offs_lv"), get("calib_in1_offs_hv"), get("calib_out1_fs"), get("calib_out1_offs"));
+            post("lock_oscA_sw", 1.0, "gain_ch1", 0.0, "lock_out1_sw", 0.0, NULL);
+            usleep(100000);
         }
         /* back to volts */
         post("lock_osc_raw_mode", 0.0, "trig_mode", 0.0, "trig_level", 0.0, NULL);

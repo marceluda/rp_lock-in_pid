@@ -46,8 +46,8 @@ the OS 2.x (reset → format 6, factory reset → format 5, `calib -dn` / `-in6`
 - **What changes on a Gen1 board with format 1 (RP2):** full scales and DAC identical; LV offset of IN1 +210 counts
   (+25.6 mV: stored −210, subtracted; before 0), IN2 −20 counts (−2.4 mV); HV unchanged (stored 0). On a board with a
   single 0.9x offset (no magic) the offset changes sign in both ranges.
-- Not changed: the levels of the page in mV (ramp, set points, lock in/out, trigger in counts) still use
-  8192 counts = 1 V (no calibration), as the Python scripts of `py/` (`lock_from_registers.py`). On a Gen2 the DAC gives
+- Not changed in the 1st commit (build 33; changed by the 2nd commit, below): the levels of the page in mV (ramp, set
+  points, lock in/out, trigger in counts) still use 8192 counts = 1 V (no calibration), as the Python scripts of `py/` (`lock_from_registers.py`). On a Gen2 the DAC gives
   about 2 V / `gainCalc` for 8192 counts in Hi-Z (2.32 V on the board of the report), so the output labels are low by
   that factor, and the inputs read in counts are 1.15× (LV). The AWG of `generate.c` (which uses `be_chX_*`) is not
   used by this App. `resources/remote_control/` (`control_hugo.py`, `example.py`, `example_calibration.py`) parses
@@ -62,6 +62,63 @@ the OS 2.x (reset → format 6, factory reset → format 5, `calib -dn` / `-in6`
   pass.
 - `controllerhf.so` rebuilt; FPGA unchanged (`fpga.bit.bin` `3ba3b00a…`, `red_pitaya.bit` `963dc38d…`).
   Package `lock_in+pid-2.2.17-33-devbuild`.
+
+### v2.2.17, 2nd commit (build 34) - Calibration in the display of the page (Raw Mode off only), Raw Mode = plain integers
+
+Decisions of the user after the board test of 2.2.17-33 (RP2): the mV of the page must use the calibration, **only in
+the display and only with Raw Mode off**; **Raw Mode shows the integers of the FPGA without offset or scale**, for
+inputs, outputs and internal signals. The FPGA gets the same integers as before for the same settings (FPGA and its
+registers unchanged).
+
+- ADDED **`src/sig_scale.h`** (header only, used by `main.c` and `worker.c`) and the block **`[CALIB DISPLAY]`** of
+  `index.html`, with the same rules: a value $n$ is shown as $V = (n + c)\,k/8192$;
+  - in1 / in2: $k$ = full scale of that input in its range (*Gain settings* Channel 1 = IN1, Channel 2 = IN2) × probe,
+    $c$ = its ADC offset correction;
+  - internal signals (error, in1-in2, signal_i, Xo … sqFo, PID inputs taken from them, references not routed, the
+    lock-in displays): $k$ = mean of the IN1 / IN2 full scales of the range in use (× probe); IN1 and IN2 in different
+    range or probe: mean of the LV full scales (approximate); $c$ = 0;
+  - outputs (ctrl_A / B, Ramp A / B, PID A / B out, aux_A / B; references routed to Out1 / Out2): $k$ = full scale of
+    the DAC of their output (`be_chX_fs` = $FS_\mathrm{DAC}/\mathrm{gainCalc}$; by `lock_out1_sw` / `lock_out2_sw`, else
+    OUT1 for chain A, OUT2 for chain B); $c$ = −DAC offset only for the signal that is the integer of the DAC and, for
+    a routed ctrl_A / ctrl_B, its ramp (ctrl = ramp + PID out: the offset counted once, so the integer of the ramp that
+    gives the voltage typed is the one written to the DAC when the PID output is 0); 0 otherwise. Differences and
+    amplitudes (mVpp, Amp. p-p) use $k$ only.
+- CHANGED **scope traces, Measure table and scope trigger** (controller): each scope channel takes the scale of the
+  signal it shows (`rp_sig_osc_scale()`, also `scale_ch1` / `scale_ch2` of `get_scales()`); before, channel A used the
+  IN1 full scale (range of *Channel 1*) for any signal, also in2, Ramp A or ctrl_A (and B the IN2 one). A change of
+  `lock_out1_sw` / `lock_out2_sw` / `lock_pidA_sw` / `lock_pidB_sw` now updates the scope worker (and is part of the
+  settings of an acquisition).
+- CHANGED **labels of the page** (Raw Mode off): Ramp hig / low lim, mVpp / mVdc, the *freq* tab (Amp. p-p, Offset, low,
+  high), PID A / B set point (scale of the PID input; it divided by 8191), $V_\mathrm{trg}$ of the level trigger (scale
+  of its *Signal for trigger*), the lock-in displays X … sqF (internal factor; it was 1 V = 8191). Voltages typed with
+  units (*Level trigger*, *Amp. p-p*, *Offset*; the code of Ramp lim / PID sp, not reachable from their number fields)
+  and the click on the plot for the level trigger give $n = \mathrm{round}(V \cdot 8192/k - c)$. The labels are written
+  again when Raw Mode, the calibration, a range or a routing switch changes.
+- ADDED 12 read-only params (not saved in configs): `calib_in1_lv`, `calib_in1_hv`, `calib_in2_lv`, `calib_in2_hv` (V of
+  8192 counts), `calib_in1_offs_lv` … `calib_in2_offs_hv` (correction added, counts), `calib_out1_fs`, `calib_out2_fs` (V),
+  `calib_out1_offs`, `calib_out2_offs` (DAC offset as stored, official sign). `PARAMS_NUM` 238.
+- FIXED **Raw Mode: Measure table** (Min / Max / Avg) without the calibration offset (`rp_osc_meas_convert()`; on RP2 LV
+  it showed Avg +146 with the trace at −63). Raw Mode also: the labels show `counts` (they showed mV of 8192 = 1 V), the
+  lock-in displays the 28-bit registers as they are (they were divided by 2048; R rounded), the Y range of the plot in
+  `counts` (it said "16384 V" and Y+ was always disabled). Traces and trigger level were already raw.
+- FIXED the bars of the lock-in displays (they got the volts: always empty; now the integers, full bar $2^{27}$).
+- FIXED "0.5 V" in PID set point (code path): `parseInt` gave 0 V.
+- **Visible on a Gen1 board with format 1 (RP2):** inputs unchanged (1.0000 V / 20 V; internal labels $8192/8191$,
+  e.g. set point 1000 counts 122.07 mV, was 122.09); **outputs +4.9 %**: the DAC full scale of the EEPROM is 1.0489 V
+  (Ramp lim 5000 counts: 640 mV, was 610; 10000 counts p-p: 1280 mVpp, was 1221; "0.5 V" typed in *Offset* → 3905 counts,
+  was 4096); traces of ctrl_A / Ramp A / PID out on the scope also ×1.0489 (and in HV no longer ×20); level trigger on
+  in1 in LV shows the correction (0 counts = 26 mV). Without calibration (nominal): as before.
+- **Gen2 (format 6 of the report):** internal 1.1465 V (LV) / 28.914 V (HV), DAC 2.321 / 2.323 V with offsets 290 / 301
+  (with ctrl_A on Out1, Ramp lim 5000 counts = 1334 mV, "1 V" → 3820 counts).
+- Configs: lock-in / ramp / PID / level trigger parameters are integers, so a config loads the same integers on any
+  board (the volts shown follow each board); the scope *Level* (volts mode) and Y zoom are saved in volts, as before.
+  `py/` not changed (8192 counts = 1 V).
+- Tests: new `test/calib_display_sim.js` (41 checks: scales nominal / Gen1 / Gen2 / HV / mixed / probe / routing,
+  800 random cases equal to the controller through `test/sig_scale_dump.c` compiled with gcc, parsers, the real
+  label functions with Raw Mode on / off, static checks of the C); `auto_set_c_sim` 11.17-11.21 (Raw Measure, ctrl_A
+  with the DAC full scale, in2 with the range of IN2, `calib_*`): 69 OK; `calib_test.c` 38/38, `trig_level_test` and
+  the other 15 node sims pass unchanged (without `[CALIB DISPLAY]` they see 8192 counts = 1 V).
+- `controllerhf.so` rebuilt; FPGA unchanged. Package `lock_in+pid-2.2.17-34-devbuild`.
 
 ## v2.2.16 - 2026-11-13 - Ramp Controller of lock_in+pid_plus 2.2.0 (as lock_in+pid_harmonic 2.3.31): tabs period / freq, Ramp period in s / ms, Lock osc. screen, Reset zoom whole / half, no stale Force X (web page only, no FPGA / C change)
 

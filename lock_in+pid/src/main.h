@@ -49,7 +49,7 @@ typedef struct rp_osc_meas_res_s {
 /* Parameters indexes - these defines should be in the same order as
  * rp_app_params_t structure defined in main.c */
 //define PARAMS_NUM        81
-#define PARAMS_NUM        226   /* v2.2.9: + 4 read-only scope state params (SCOPE_GEN_PARAM ...); v2.2.17: + calib_status */
+#define PARAMS_NUM        238   /* v2.2.9: + 4 read-only scope state params (SCOPE_GEN_PARAM ...); v2.2.17: + calib_status, + 12 calib_* */
 #define MIN_GUI_PARAM     0
 #define MAX_GUI_PARAM     1
 #define TRIG_MODE_PARAM   2
@@ -293,6 +293,19 @@ typedef struct rp_osc_meas_res_s {
 #define SCOPE_ACQ_GEN_PARAM    223
 #define SIG_GEN_PARAM          224
 #define CALIB_STATUS_PARAM     225   /* v2.2.17: 0 user zone, 1 factory zone, 2 nominal (src/calib.h) */
+/* v2.2.17 (2nd commit): calibration for the display of the page (read only, see main.c) */
+#define CALIB_IN1_LV_PARAM       226
+#define CALIB_IN1_HV_PARAM       227
+#define CALIB_IN2_LV_PARAM       228
+#define CALIB_IN2_HV_PARAM       229
+#define CALIB_IN1_OFFS_LV_PARAM  230
+#define CALIB_IN1_OFFS_HV_PARAM  231
+#define CALIB_IN2_OFFS_LV_PARAM  232
+#define CALIB_IN2_OFFS_HV_PARAM  233
+#define CALIB_OUT1_FS_PARAM      234
+#define CALIB_OUT2_FS_PARAM      235
+#define CALIB_OUT1_OFFS_PARAM    236
+#define CALIB_OUT2_OFFS_PARAM    237
 
 
 /* Defines from which parameters on are AWG parameters (used in set_param() to
