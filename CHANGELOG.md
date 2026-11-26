@@ -63,6 +63,42 @@ the OS 2.x (reset → format 6, factory reset → format 5, `calib -dn` / `-in6`
 - `controllerhf.so` rebuilt; FPGA unchanged (`fpga.bit.bin` `3ba3b00a…`, `red_pitaya.bit` `963dc38d…`).
   Package `lock_in+pid-2.2.17-33-devbuild`.
 
+### v2.2.17, 3rd commit (build 35) - Final calibration rule of the display: inputs calibrated, ctrl_A / ctrl_B with the DAC, everything else nominal
+
+Decision of the user after 2.2.17-34 (Raw Mode off; **Raw Mode on: plain integers everywhere, unchanged**). FPGA and
+registers unchanged: only the volts shown (and the integer that a voltage typed with units gives).
+
+| Signal | volts of 8192 counts ($k$) | correction $c$ |
+|---|---|---|
+| in1, in2 (scope traces, Measure, trigger, labels) | that input, its range × probe (as build 34) | its ADC offset (as build 34) |
+| in1-in2 (level trigger 14) | mean of IN1 / IN2 (as build 34) | 0 |
+| lock-in displays X, Y, R, F1 … F3, sqX … sqF (labels only) | **NEW:** input calibration of the *Lock-in input* (`lock_signal_sw`): in1 → IN1, in2 → IN2, in1-in2 → mean; others nominal (build 34: mean of IN1 / IN2) | 0 |
+| ctrl_A, ctrl_B | DAC of the output they go to (as build 34) | −DAC offset if routed directly (as build 34) |
+| everything else: error, Xo … sqFo / signal_i traces, PID inputs and set points, Ramp A / B, PID A / B out, aux_A / B, references routed or not, square refs | **CHANGED: nominal 1 V** (build 34: DAC scale for the output chain and routed references, mean input factor for the internal signals and the references not routed; the ramp of a routed ctrl also had the DAC offset) | 0 |
+
+- CHANGED `src/sig_scale.h` (`rp_sig_scale()`; kinds `INPUT`, `MEAN`, `OUT`, `NOM`; new signals `RP_SIG_IN1_IN2`,
+  `RP_SIG_LOCKIN`, `rp_sig_sel_t.signal_sw`, `rp_sig_of_signal_sw()`; `rp_sig_carries()` / `rp_sig_is_ref()` removed)
+  and the `[CALIB DISPLAY]` block of `index.html` (`calibSigScale()`, kinds `'input'`, `'mean'`, `'out'`, `'nom'`,
+  signals `'in1_in2'`, `'lockin'`; `calibDisplayKey()` also follows `lock_signal_sw`), identical rules.
+  `display_update()` takes `calibSigScale(…, 'lockin')`.
+- Effect on the page with Raw Mode off: Ramp hig / low lim, mVpp / mVdc, the *freq* tab (Amp. p-p, Offset, low, high and
+  their `V` / `mV` input), PID A / B set points and $V_\mathrm{trg}$ for any trigger signal other than in1 / in2 /
+  in1-in2 are 8192 counts = 1 V again on every board (RP2: Ramp lim 5000 counts = 610 mV; build 34: 640 mV; set point
+  1000 counts = 122.07 mV on a Gen2, build 34: 139.95 mV). Scope traces / Measure / trigger of those signals: 1 V full
+  scale.
+- **ctrl = ramp + PID out holds in counts, not exactly in volts:** ctrl_A is shown with the DAC full scale and offset,
+  Ramp A and PID A out with 1 V / 8192. Gen2 with ctrl_A on Out1, ramp 5000 counts, PID out 0: Ramp A 610 mV, ctrl_A
+  $(5000-290)\cdot 2.321/8192$ = 1334 mV; RP2 (DAC 1.0489 V, offset 0): 610 / 640 mV.
+- Units rule (checked, no code change needed): a lock-in field value with `V` / `mV` is converted with the scale of its
+  signal above, a value without units is the integer as it is, with Raw Mode on and off (*Level trigger*, *Amp. p-p*,
+  *Offset*; Ramp lim / PID set point are number fields: integers only). The scope *Level* does not follow it yet
+  (plain number = V with Raw Mode off, counts with Raw Mode on; units ignored): pending decision of the user.
+- Tests: `test/calib_display_sim.js` 44 checks (section 1 rewritten for the final rule, incl. lock-in displays by
+  `lock_signal_sw` and in1-in2; 2.1 page = controller for 800 cases, now also `RP_SIG_LOCKIN` / `RP_SIG_IN1_IN2`
+  through `test/sig_scale_dump.c`; parsers with the ctrl_A scale and the nominal ramp; labels; new 4.8b units rule in
+  Raw Mode on / off); `auto_set_c_sim` new 11.22 (sin_ref not routed and Ramp A at 1 V): 70 OK; `calib_test.c` 38/38,
+  `trig_level_test`, the other 15 node sims and `node --check` pass.
+
 ### v2.2.17, 2nd commit (build 34) - Calibration in the display of the page (Raw Mode off only), Raw Mode = plain integers
 
 Decisions of the user after the board test of 2.2.17-33 (RP2): the mV of the page must use the calibration, **only in

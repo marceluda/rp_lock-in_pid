@@ -2018,7 +2018,7 @@
     lock_ramp_hig_lim  = parseLocalFloat( lock_ramp_hig_lim_arr[0]  ) ;
     lock_ramp_B_factor = parseLocalFloat( lock_ramp_B_factor_arr[0] ) ;
 
-    // v2.2.17 (2nd commit): scale of Ramp A ([CALIB DISPLAY]: DAC of its output; null in the node sims without it:
+    // v2.2.17 (2nd commit): scale of Ramp A ([CALIB DISPLAY]: nominal 8192 counts = 1 V since build 35; null in the node sims without it:
     // 8192 counts = 1 V as before)
     var cs = (typeof calibSigScale === 'function' && params.local) ? calibSigScale(params.local, 'ramp_A') : null;
 
@@ -2670,11 +2670,12 @@
     var disp_slow = $('#slow_lock_in_display').hasClass('in') ;
     var disp_fast = $('#fast_lock_in_display').hasClass('in') ;
 
-    // v2.2.17 (2nd commit): volts of an input amplitude: X = n * 2047 (amplitude of the reference), with the common
-    // factor of the internal signals ([CALIB DISPLAY]; it was 1 V = 8191 counts). Raw Mode: the integers of the FPGA
+    // v2.2.17 (2nd commit): volts of an input amplitude: X = n * 2047 (amplitude of the reference), with the input
+    // calibration of the lock-in input (build 35, [CALIB DISPLAY] 'lockin': IN1 / IN2 / mean by lock_signal_sw, other
+    // sources nominal; build 34: the mean input factor; before: 1 V = 8191 counts). Raw Mode: the integers of the FPGA
     // (lock_X .. lock_sqF, 28 bits) as they are (it was / 2048)
     var scl = 1/2047/8191;
-    if(typeof calibSigScale === 'function') scl = calibSigScale(params.local, 'int').k / 2047 / 8192;
+    if(typeof calibSigScale === 'function') scl = calibSigScale(params.local, 'lockin').k / 2047 / 8192;
     if(set_raw) scl = 1;
 
     if(disp_slow){
@@ -3341,22 +3342,28 @@
   }
   // [RAW TRIGGER END]
 
-  // [CALIB DISPLAY BEGIN] v2.2.17 (2nd commit) (pure functions, also run by test/calib_display_sim.js): calibration in
-  // the display of the page. The FPGA always gets the same integers: only what the page shows (and the integer that a
-  // voltage typed with units gives) uses the calibration. Same rules as src/sig_scale.h (the scope traces, Measure
-  // and trigger, computed by the controller); a value n of a signal is shown as V = (n + c) * k / 8192, k = volts of
-  // 8192 counts, c = correction in counts:
+  // [CALIB DISPLAY BEGIN] v2.2.17 (2nd commit; final rule of the user: build 35) (pure functions, also run by
+  // test/calib_display_sim.js): calibration in the display of the page. The FPGA always gets the same integers: only
+  // what the page shows (and the integer that a voltage typed with units gives) uses the calibration. Same rules as
+  // src/sig_scale.h (the scope traces, Measure and trigger, computed by the controller); a value n of a signal is shown
+  // as V = (n + c) * k / 8192, k = volts of 8192 counts, c = correction in counts:
   //  - in1 / in2: full scale of that input in its range (gain_ch1 / gain_ch2 = jumper of IN1 / IN2) times its probe
-  //    attenuation, c = ADC offset correction of that input and range;
-  //  - internal signals (error, in1-in2, signal_i, Xo .. sqFo, the references not routed to an output): the mean of
-  //    the IN1 / IN2 full scales of the range in use (x probe); IN1 and IN2 in different range or probe: mean of the
-  //    LV full scales (approximate). c = 0;
-  //  - outputs (ctrl_A, Ramp A, PID A out, aux_A and the B ones; a reference routed to an output): full scale of the
-  //    DAC of the output they go to (lock_out1_sw / lock_out2_sw; default OUT1 for A, OUT2 for B); c = -DAC offset
-  //    only for the signal that is the integer of the DAC (and the ramp of a routed ctrl_A / ctrl_B: ctrl = ramp +
-  //    PID out, the offset counted once).
-  // Differences / amplitudes (mVpp, Amp. p-p) use k only. Raw Mode (lock_osc_raw_mode): the labels show the integers
-  // ("counts"), no scale, no offset. A voltage typed with units (V, mV) is converted with the calibration in both modes.
+  //    attenuation, c = ADC offset correction of that input and range ('input');
+  //  - in1-in2 (level trigger 14): the mean of the IN1 / IN2 full scales of the range in use (x probe); IN1 and IN2 in
+  //    different range or probe: mean of the LV full scales (approximate). c = 0 ('mean');
+  //  - 'lockin' (the lock-in displays X, Y, R, F1 .. F3, sqX .. sqF): input calibration of the lock-in input
+  //    (lock_signal_sw): in1 -> IN1 full scale (range x probe), in2 -> IN2, in1-in2 -> the mean; c = 0 (demodulated
+  //    values); other sources nominal;
+  //  - ctrl_A / ctrl_B: full scale of the DAC of the output they go to; routed directly (lock_out1_sw / lock_out2_sw
+  //    12 / 13, first OUT1): that DAC, c = -DAC offset (volts at the connector); not routed: the DAC where another
+  //    signal of its chain is routed, else OUT1 for ctrl_A / OUT2 for ctrl_B, c = 0 ('out');
+  //  - everything else (error, Xo .. sqFo and signal_i traces, PID inputs and set points, Ramp A / B, PID A / B out,
+  //    aux_A / aux_B, references routed or not, square refs): NOMINAL factory conversion, 8192 counts = 1 V, c = 0, on
+  //    every board ('nom'). So ctrl = ramp + PID out holds in counts, not exactly in volts.
+  // (Build 34: the DAC scale for the whole output chain and routed references, the mean input factor for the internal
+  // signals.) Differences / amplitudes (mVpp, Amp. p-p) use k only. Raw Mode (lock_osc_raw_mode): the labels show the
+  // integers ("counts"), no scale, no offset. A voltage typed with units (V, mV) is converted with the scale of its
+  // signal in both modes; a number without units is the integer as it is.
   // Without the calib_* params (older controller, node sims): nominal values, 8192 counts = 1 V, offsets 0.
   var calib_nominal = { calib_in1_lv: 1, calib_in1_hv: 20, calib_in2_lv: 1, calib_in2_hv: 20,
                         calib_in1_offs_lv: 0, calib_in1_offs_hv: 0, calib_in2_offs_lv: 0, calib_in2_offs_hv: 0,
@@ -3367,15 +3374,16 @@
   // lock_pidA_sw / lock_pidB_sw (0 error, 1..8 Xo .. sqFo, 9 signal_i: 'int')
   var calib_pid_sig = { 10: 'ramp_A', 11: 'sin_ref', 12: 'cos_ref', 13: 'cos_1f', 14: 'cos_2f', 15: 'cos_3f', 16: 'sq_ref',
                         17: 'sq_quad', 18: 'sq_phas', 19: 'aux_A' };
-  // lock_lock_trig_sw (0 error, 1..8 Xo .. sqFo, 9 signal_i, 14 in1-in2: 'int')
-  var calib_trig_sig = { 10: 'ramp_A', 11: 'aux_A', 12: 'in1', 13: 'in2', 15: 'pidA_out' };
-  // lock_out1_sw / lock_out2_sw: the signal that is the integer of the DAC ([OUT1, OUT2] where they differ; 3 in1-in2,
-  // 14 error: 'int')
-  var calib_out_sig = { 0: 'zero', 1: 'in1', 2: 'in2', 4: ['sin_ref', 'cos_ref'], 5: 'cos_1f', 6: 'cos_2f', 7: 'cos_3f',
+  // lock_lock_trig_sw (0 error, 1..8 Xo .. sqFo, 9 signal_i: 'int')
+  var calib_trig_sig = { 10: 'ramp_A', 11: 'aux_A', 12: 'in1', 13: 'in2', 14: 'in1_in2', 15: 'pidA_out' };
+  // lock_signal_sw (input of the lock-in) -> signal (only in1, in2, in1-in2 matter: the others are nominal)
+  var calib_signal_sig = { 0: 'in1', 1: 'in2', 2: 'in1_in2' };
+  // lock_out1_sw / lock_out2_sw: the signal that is the integer of the DAC ([OUT1, OUT2] where they differ; 14 error:
+  // 'int')
+  var calib_out_sig = { 0: 'zero', 1: 'in1', 2: 'in2', 3: 'in1_in2', 4: ['sin_ref', 'cos_ref'], 5: 'cos_1f', 6: 'cos_2f', 7: 'cos_3f',
                         8: 'sq_ref', 9: 'sq_quad', 10: 'sq_phas', 11: ['pidA_out', 'pidB_out'], 12: 'ctrl_A', 13: 'ctrl_B',
                         15: ['aux_A', 'aux_B'] };
   var calib_chain = { ctrl_A: 1, ramp_A: 1, pidA_out: 1, aux_A: 1, ctrl_B: 2, ramp_B: 2, pidB_out: 2, aux_B: 2 };
-  var calib_refs  = { sin_ref: 1, cos_ref: 1, cos_1f: 1, cos_2f: 1, cos_3f: 1, sq_ref: 1, sq_quad: 1, sq_phas: 1 };
 
   function calibNum(p, key) {
     var v = (p ? p[key] : undefined);
@@ -3395,39 +3403,35 @@
   // full scale [V] of input 1 / 2, LV (hv false) or HV
   function calibInFs(p, input, hv) { return calibNum(p, 'calib_in' + input + (hv ? '_hv' : '_lv')); }
   function calibAtt(v) { return Number(v) > 0 ? 10 : 1; }
-  // common factor of the internal signals
+  // mean input full scale (in1-in2)
   function calibInCommon(p) {
     var hv1 = Number(p.gain_ch1) != 0, hv2 = Number(p.gain_ch2) != 0, a1 = calibAtt(p.prb_att_ch1), a2 = calibAtt(p.prb_att_ch2);
     if(hv1 === hv2 && a1 === a2) return (calibInFs(p, 1, hv1) + calibInFs(p, 2, hv1)) / 2 * a1;
     return (calibInFs(p, 1, false) + calibInFs(p, 2, false)) / 2;
   }
-  function calibCarries(sig, direct) {
-    return sig === direct || (direct === 'ctrl_A' && sig === 'ramp_A') || (direct === 'ctrl_B' && sig === 'ramp_B');
-  }
-  // Scale of a signal (names of the tables above): { k: V of 8192 counts, c: counts added, kind: 'input' | 'int' |
-  // 'out', dac: 1 | 2 (outputs), raw: Raw Mode on }
+  // Scale of a signal (names of the tables above, and 'lockin'): { k: V of 8192 counts, c: counts added, kind: 'input' |
+  // 'mean' | 'out' (ctrl_A / ctrl_B) | 'nom' (nominal), dac: 1 | 2 (outputs), raw: Raw Mode on }
   function calibSigScale(p, sig) {
     p = p || {};
-    var raw = !!Number(p.lock_osc_raw_mode);
-    if(sig === 'pidA_in') sig = calibSigOfPid(p.lock_pidA_sw);
+    var raw = !!Number(p.lock_osc_raw_mode), lockin = false;
+    if(sig === 'pidA_in') sig = calibSigOfPid(p.lock_pidA_sw);   // (all nominal: kept for clarity)
     if(sig === 'pidB_in') sig = calibSigOfPid(p.lock_pidB_sw);
+    if(sig === 'lockin') { sig = calib_signal_sig[Math.round(Number(p.lock_signal_sw))] || 'int'; lockin = true; }
     if(sig === 'in1' || sig === 'in2') {
       var i = (sig === 'in1' ? 1 : 2), hv = Number(p['gain_ch' + i]) != 0;
-      return { k: calibInFs(p, i, hv) * calibAtt(p['prb_att_ch' + i]), c: calibNum(p, 'calib_in' + i + '_offs' + (hv ? '_hv' : '_lv')),
-               kind: 'input', dac: 0, raw: raw };
+      return { k: calibInFs(p, i, hv) * calibAtt(p['prb_att_ch' + i]),
+               c: lockin ? 0 : calibNum(p, 'calib_in' + i + '_offs' + (hv ? '_hv' : '_lv')), kind: 'input', dac: 0, raw: raw };
     }
-    if(calib_chain[sig] || calib_refs[sig]) {
-      var direct = [calibSigOfOut(1, p.lock_out1_sw), calibSigOfOut(2, p.lock_out2_sw)], d;
+    if(sig === 'in1_in2') return { k: calibInCommon(p), c: 0, kind: 'mean', dac: 0, raw: raw };
+    if(sig === 'ctrl_A' || sig === 'ctrl_B') {
+      var direct = [calibSigOfOut(1, p.lock_out1_sw), calibSigOfOut(2, p.lock_out2_sw)], d, dac = calib_chain[sig];
       for(d = 1; d <= 2; d++)
-        if(calibCarries(sig, direct[d - 1]))
+        if(direct[d - 1] === sig)
           return { k: calibNum(p, 'calib_out' + d + '_fs'), c: -calibNum(p, 'calib_out' + d + '_offs'), kind: 'out', dac: d, raw: raw };
-      if(calib_chain[sig]) {
-        var dac = calib_chain[sig];
-        for(d = 1; d <= 2; d++) if(calib_chain[direct[d - 1]] === calib_chain[sig]) { dac = d; break; }
-        return { k: calibNum(p, 'calib_out' + dac + '_fs'), c: 0, kind: 'out', dac: dac, raw: raw };
-      }
+      for(d = 1; d <= 2; d++) if(calib_chain[direct[d - 1]] === calib_chain[sig]) { dac = d; break; }
+      return { k: calibNum(p, 'calib_out' + dac + '_fs'), c: 0, kind: 'out', dac: dac, raw: raw };
     }
-    return { k: calibInCommon(p), c: 0, kind: 'int', dac: 0, raw: raw };
+    return { k: 1, c: 0, kind: 'nom', dac: 0, raw: raw };   // everything else: nominal 8192 counts = 1 V (build 35)
   }
   // counts -> V (span: a difference / amplitude, no offset) and V -> counts (rounded, not limited)
   function calibToV(n, s, span) { return (Number(n) + (span ? 0 : s.c)) * s.k / 8192; }
@@ -3452,7 +3456,7 @@
   function calibDisplayKey(p) {
     if(!p) return '';
     var keys = ['lock_osc_raw_mode', 'gain_ch1', 'gain_ch2', 'prb_att_ch1', 'prb_att_ch2', 'lock_out1_sw', 'lock_out2_sw',
-                'lock_pidA_sw', 'lock_pidB_sw', 'lock_lock_trig_sw'];
+                'lock_pidA_sw', 'lock_pidB_sw', 'lock_lock_trig_sw', 'lock_signal_sw'];
     for(var k in calib_nominal) keys.push(k);
     return keys.map(function(k) { return String(p[k]); }).join(',');
   }
@@ -8922,9 +8926,9 @@
                     <div class="panel-group col-xs-12 col-sm-12 col-md-12">
                       <form class="form-horizontal" role="form" onsubmit="return false;" novalidate>
                         <div class="form-group">
-                          <label for="ramp_f_amp" class="col-xs-4 control-label" title="Peak-to-peak amplitude of the ramp, in machine units (counts; mV / V with the calibration of the output, about 8192 counts = 1 V): Ramp hig lim - Ramp low lim. Also 500 mV or 0.5 V. Changing it keeps the frequency set above (Ramp period recomputed). Wheel: +/- 1, SHIFT x10, CTRL x100, both x1000.">Amp.&nbsp;p-p:</label>
+                          <label for="ramp_f_amp" class="col-xs-4 control-label" title="Peak-to-peak amplitude of the ramp, in machine units (counts; mV / V with the nominal 8192 counts = 1 V): Ramp hig lim - Ramp low lim. Also 500 mV or 0.5 V. Changing it keeps the frequency set above (Ramp period recomputed). Wheel: +/- 1, SHIFT x10, CTRL x100, both x1000.">Amp.&nbsp;p-p:</label>
                           <div class="col-xs-8">
-                            <input type="text" autocomplete="off" class="form-control" value="" id="ramp_f_amp" title="Peak-to-peak amplitude of the ramp, in machine units (counts; mV / V with the calibration of the output, about 8192 counts = 1 V): Ramp hig lim - Ramp low lim. Also 500 mV or 0.5 V. Changing it keeps the frequency set above (Ramp period recomputed). Wheel: +/- 1, SHIFT x10, CTRL x100, both x1000.">
+                            <input type="text" autocomplete="off" class="form-control" value="" id="ramp_f_amp" title="Peak-to-peak amplitude of the ramp, in machine units (counts; mV / V with the nominal 8192 counts = 1 V): Ramp hig lim - Ramp low lim. Also 500 mV or 0.5 V. Changing it keeps the frequency set above (Ramp period recomputed). Wheel: +/- 1, SHIFT x10, CTRL x100, both x1000.">
                           </div>
                           <div class="col-xs-12 col-sm-12 text-center" style="clear: both;">
                             <div style="padding: 7px 0 0;" class="col-xs-12" id="ramp_f_amp_text"></div>
@@ -8936,9 +8940,9 @@
                     <div class="panel-group col-xs-12 col-sm-12 col-md-12">
                       <form class="form-horizontal" role="form" onsubmit="return false;" novalidate>
                         <div class="form-group">
-                          <label for="ramp_f_off" class="col-xs-4 control-label" title="Center of the ramp, in machine units (counts; mV / V with the calibration of the output, about 8192 counts = 1 V): floor((hig + low)/2). Also -200 mV or 0.1 V. The frequency does not change. Wheel: +/- 1, SHIFT x10, CTRL x100, both x1000.">Offset:</label>
+                          <label for="ramp_f_off" class="col-xs-4 control-label" title="Center of the ramp, in machine units (counts; mV / V with the nominal 8192 counts = 1 V): floor((hig + low)/2). Also -200 mV or 0.1 V. The frequency does not change. Wheel: +/- 1, SHIFT x10, CTRL x100, both x1000.">Offset:</label>
                           <div class="col-xs-8">
-                            <input type="text" autocomplete="off" class="form-control" value="" id="ramp_f_off" title="Center of the ramp, in machine units (counts; mV / V with the calibration of the output, about 8192 counts = 1 V): floor((hig + low)/2). Also -200 mV or 0.1 V. The frequency does not change. Wheel: +/- 1, SHIFT x10, CTRL x100, both x1000.">
+                            <input type="text" autocomplete="off" class="form-control" value="" id="ramp_f_off" title="Center of the ramp, in machine units (counts; mV / V with the nominal 8192 counts = 1 V): floor((hig + low)/2). Also -200 mV or 0.1 V. The frequency does not change. Wheel: +/- 1, SHIFT x10, CTRL x100, both x1000.">
                           </div>
                           <div class="col-xs-12 col-sm-12 text-center" style="clear: both;">
                             <div style="padding: 7px 0 0;" class="col-xs-12" id="ramp_f_off_text"></div>

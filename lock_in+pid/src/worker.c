@@ -69,7 +69,7 @@ rp_calib_params_t *rp_calib_params = NULL;
  * (before, the HV offset of the EEPROM was used in both ranges and added with the wrong sign, see calib.h).
  * 2nd commit: the correction of the signal shown (sig_scale.h): ADC offset of in1 / in2 in the range of that input
  * (gain_ch1 for in1, gain_ch2 for in2, whatever the scope channel), the DAC offset of a signal that is the integer
- * of an output, 0 otherwise. Never used in Raw Mode (raw integers). */
+ * of an output (build 35: only ctrl_A / ctrl_B routed), 0 otherwise. Never used in Raw Mode (raw integers). */
 static void rp_osc_calib_dc_offs(int32_t *cha_offs, int32_t *chb_offs)
 {
     rp_sig_osc_scale(rp_calib_params, rp_osc_params, 0, NULL, cha_offs);
@@ -595,8 +595,8 @@ void *rp_osc_worker_thread(void *args)
                 osc_fpga_cnv_time_range_to_dec(curr_params[TIME_RANGE_PARAM].value);
 
             /* v2.2.17: full scale of the signal shown on each channel (sig_scale.h: in1 / in2 with their own
-             * range and probe, internal signals the mean of the inputs, outputs the DAC); it was the IN1 / IN2 full
-             * scale of channel A / B for any signal */
+             * range and probe, ctrl_A / ctrl_B the DAC, the rest nominal 1 V since build 35); it was the IN1 / IN2
+             * full scale of channel A / B for any signal */
             rp_sig_osc_scale(rp_calib_params, curr_params, 0, &ch1_max_adc_v, NULL);
             rp_sig_osc_scale(rp_calib_params, curr_params, 1, &ch2_max_adc_v, NULL);
         }

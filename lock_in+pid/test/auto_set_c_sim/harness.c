@@ -50,7 +50,7 @@
  *      normalized full scale other than 1 V (0.6543 V here: EEPROM image of sim_eeprom_make(); counts / 8192 before, x max_adc_norm now).
  *      v2.2.17 (2nd commit, 11.17-11.21): Measure in Raw Mode without the calibration correction (raw integers), in volts
  *      with it; scale of the signal of the scope channel (src/sig_scale.h): ctrl_A with the DAC full scale, in2 on CH1 with
- *      the range of IN2; the read-only calib_* params of the page.
+ *      the range of IN2; the read-only calib_* params of the page. Build 35 (11.22): references and Ramp A nominal 1 V.
  *
  * Build and run: test/auto_set_c_sim/run.sh [src dir]     (exit code 1 if a check fails)
  */
@@ -947,6 +947,14 @@ int main(void)
                   get("calib_in1_offs_lv") == 585 && get("calib_in1_offs_hv") == 585 && fabsf(get("calib_out1_fs") - 1) < 1e-6 &&
                   get("calib_out1_offs") == 0, "in1 %g / %g V, offs %g / %g, out1 %g V offs %g", get("calib_in1_lv"),
                   get("calib_in1_hv"), get("calib_in1_offs_lv"), get("calib_in1_offs_hv"), get("calib_out1_fs"), get("calib_out1_offs"));
+            /* build 35: references and the output-chain signals other than ctrl_A / ctrl_B: nominal 8192 counts = 1 V */
+            post("lock_oscA_sw", 12.0, "gain_ch1", 0.0, "lock_out1_sw", 0.0, NULL);   /* sin_ref, not routed */
+            usleep(200000);
+            mx = get("scale_ch1");
+            post("lock_oscA_sw", 6.0, "lock_out1_sw", 12.0, NULL);                    /* Ramp A, ctrl_A on OUT1 */
+            usleep(200000);
+            check("11.22 CH1 = sin_ref not routed / Ramp A: nominal 1 V (scale_ch1 1 / 0.6543; sin_ref took the internal factor up to build 34)",
+                  fabsf(mx - 1 / fs_in1) < 1e-3 && fabsf(get("scale_ch1") - 1 / fs_in1) < 1e-3, "sin_ref %.5f, ramp_A %.5f", mx, get("scale_ch1"));
             post("lock_oscA_sw", 1.0, "gain_ch1", 0.0, "lock_out1_sw", 0.0, NULL);
             usleep(100000);
         }

@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // v2.2.17 (2nd commit): calibration in the display of the page ([CALIB DISPLAY] block of index.html) and Raw Mode.
+//      Build 35 (final rule of the user): in1 / in2 input calibration; in1-in2 mean input; lock-in displays the input
+//      calibration of the lock-in input; ctrl_A / ctrl_B the DAC; everything else nominal (8192 counts = 1 V).
 //   1. calibSigScale(): scale of each kind of signal with no calibration params (old controller: 8192 counts = 1 V),
 //      with the calibration of RP2 (Gen1, format 1) and of a Gen2 Pro v2.0 (format 6), the values of test/calib_test.c.
 //   2. The same table as the controller (src/sig_scale.h, compiled with gcc: test/sig_scale_dump.c): 800 cases.
@@ -78,49 +80,62 @@ const osc = sw => G('calibSigOfOsc')(sw);
 // ---- 1. scales --------------------------------------------------------------------------------------------------
 {
   const nom = P(null);
-  const all = ['in1', 'in2', 'int', 'ctrl_A', 'ramp_A', 'pidA_out', 'aux_A', 'ctrl_B', 'ramp_B', 'pidB_out', 'aux_B', 'sin_ref',
-               'pidA_in', 'pidB_in', 'zero'];
+  const all = ['in1', 'in2', 'int', 'in1_in2', 'lockin', 'ctrl_A', 'ramp_A', 'pidA_out', 'aux_A', 'ctrl_B', 'ramp_B', 'pidB_out', 'aux_B',
+               'sin_ref', 'pidA_in', 'pidB_in', 'zero'];
   check('1.1 no calib params (older controller): every signal 8192 counts = 1 V, offset 0',
         all.every(s => S(nom, s).k === 1 && S(nom, s).c === 0));
+  const nomAll = (p, list) => list.every(s => S(p, s).k === 1 && S(p, s).c === 0 && S(p, s).kind === 'nom');
+  const others = ['int', 'zero', 'ramp_A', 'pidA_out', 'aux_A', 'ramp_B', 'pidB_out', 'aux_B', 'sin_ref', 'cos_ref', 'cos_1f', 'cos_2f',
+                  'cos_3f', 'sq_ref', 'sq_quad', 'sq_phas', 'pidA_in', 'pidB_in'];
   const g1 = P(GEN1);
   check('1.2 Gen1 RP2: in1 LV k 1, c +210; in2 LV k 1, c -20', S(g1, 'in1').k === 1 && S(g1, 'in1').c === 210 &&
         S(g1, 'in2').k === 1 && S(g1, 'in2').c === -20);
-  check('1.3 Gen1 RP2: internal k 1 c 0; outputs k 1.0489 c 0', S(g1, 'int').k === 1 && S(g1, 'int').c === 0 &&
-        ['ctrl_A', 'ramp_A', 'pidA_out', 'aux_A', 'ctrl_B'].every(s => S(g1, s).k === 1.0489 && S(g1, s).c === 0));
+  check('1.3 Gen1 RP2: ctrl_A / ctrl_B k 1.0489 c 0 (OUT1 / OUT2 offsets 0); error, Ramp, PID out, aux, refs, PID inputs nominal',
+        ['ctrl_A', 'ctrl_B'].every(s => S(g1, s).k === 1.0489 && S(g1, s).c === 0 && S(g1, s).kind === 'out') && nomAll(g1, others));
   const g2 = P(GEN2);
-  check('1.4 Gen2: internal = mean of LV (1.14651)', near(S(g2, 'int').k, (1.14665 + 1.14637) / 2));
+  check('1.4 Gen2: in1-in2 = mean of LV (1.14651), c 0; error / Xo (scope 3, 22) nominal',
+        near(S(g2, 'in1_in2').k, (1.14665 + 1.14637) / 2) && S(g2, 'in1_in2').c === 0 && S(g2, 'in1_in2').kind === 'mean' &&
+        nomAll(g2, [osc(3), osc(22), osc(21), osc(20)]));
   check('1.5 Gen2: in1 / in2 LV with their own full scale and correction', S(g2, 'in1').k === 1.14665 && S(g2, 'in1').c === 0 &&
         S(g2, 'in2').k === 1.14637 && S(g2, 'in2').c === 6);
   const g2h = P(GEN2, { gain_ch1: 1, gain_ch2: 1 });
-  check('1.6 Gen2 HV both: in1 28.9156 c -1, internal mean of HV (28.9136)', S(g2h, 'in1').k === 28.9156 && S(g2h, 'in1').c === -1 &&
-        near(S(g2h, 'int').k, (28.9156 + 28.9116) / 2));
+  check('1.6 Gen2 HV both: in1 28.9156 c -1, in1-in2 mean of HV (28.9136)', S(g2h, 'in1').k === 28.9156 && S(g2h, 'in1').c === -1 &&
+        near(S(g2h, 'in1_in2').k, (28.9156 + 28.9116) / 2));
   const g2m = P(GEN2, { gain_ch1: 1, gain_ch2: 0 });
-  check('1.7 Gen2 IN1 HV / IN2 LV: internal = mean of LV (approximate rule), in1 HV, in2 LV',
-        near(S(g2m, 'int').k, (1.14665 + 1.14637) / 2) && S(g2m, 'in1').k === 28.9156 && S(g2m, 'in2').k === 1.14637);
+  check('1.7 Gen2 IN1 HV / IN2 LV: in1-in2 = mean of LV (approximate rule), in1 HV, in2 LV',
+        near(S(g2m, 'in1_in2').k, (1.14665 + 1.14637) / 2) && S(g2m, 'in1').k === 28.9156 && S(g2m, 'in2').k === 1.14637);
   const g2a = P(GEN2, { prb_att_ch1: 1, prb_att_ch2: 1 });
   const g2am = P(GEN2, { prb_att_ch1: 1, prb_att_ch2: 0 });
-  check('1.8 probe x10 on both: internal x10; only on IN1: in1 x10, internal LV x1',
-        near(S(g2a, 'int').k, 11.4651, 1e-9) && near(S(g2am, 'in1').k, 11.4665, 1e-9) && near(S(g2am, 'int').k, 1.14651, 1e-9));
-  check('1.9 Gen2, ctrl_A on OUT1: ctrl_A and Ramp A k 2.3210 c -290 (offset once), PID A out k 2.3210 c 0',
-        S(g2, 'ctrl_A').k === 2.321 && S(g2, 'ctrl_A').c === -290 && S(g2, 'ramp_A').c === -290 &&
-        S(g2, 'pidA_out').k === 2.321 && S(g2, 'pidA_out').c === 0);
+  check('1.8 probe x10 on both: in1-in2 x10; only on IN1: in1 x10, in1-in2 LV x1',
+        near(S(g2a, 'in1_in2').k, 11.4651, 1e-9) && near(S(g2am, 'in1').k, 11.4665, 1e-9) && near(S(g2am, 'in1_in2').k, 1.14651, 1e-9));
+  const L = (extra) => S(P(GEN2, extra), 'lockin');
+  check('1.9 lock-in displays (Gen2): input in1 -> IN1 LV 1.14665 c 0 (no ADC offset), in2 HV x10 -> 289.116 c 0, in1-in2 -> mean, ' +
+        'sin_ref / Ramp A / aux_A (3, 7, 10) -> nominal',
+        L({ lock_signal_sw: 0 }).k === 1.14665 && L({ lock_signal_sw: 0 }).c === 0 && L({ lock_signal_sw: 0 }).kind === 'input' &&
+        near(L({ lock_signal_sw: 1, gain_ch2: 1, prb_att_ch2: 1 }).k, 289.116, 1e-9) && L({ lock_signal_sw: 1, gain_ch2: 1 }).c === 0 &&
+        near(L({ lock_signal_sw: 2 }).k, 1.14651) && L({ lock_signal_sw: 2 }).kind === 'mean' &&
+        [3, 7, 10].every(sw => L({ lock_signal_sw: sw }).k === 1 && L({ lock_signal_sw: sw }).kind === 'nom'));
+  check('1.10 Gen2, ctrl_A on OUT1 / ctrl_B on OUT2: ctrl_A k 2.3210 c -290, ctrl_B k 2.3234 c -301; the rest of the chains nominal',
+        S(g2, 'ctrl_A').k === 2.321 && S(g2, 'ctrl_A').c === -290 && S(g2, 'ctrl_B').k === 2.3234 && S(g2, 'ctrl_B').c === -301 &&
+        nomAll(g2, others));
   const g2o = P(GEN2, { lock_out1_sw: 0, lock_out2_sw: 12 });
-  check('1.10 Gen2, ctrl_A on OUT2 (OUT1 off): Ramp A k 2.3234 c -301', S(g2o, 'ramp_A').k === 2.3234 && S(g2o, 'ramp_A').c === -301);
-  const g2p = P(GEN2, { lock_out1_sw: 11, lock_out2_sw: 0 });
-  check('1.11 Gen2, PID A out on OUT1: PID A out c -290, Ramp A same DAC without offset',
-        S(g2p, 'pidA_out').c === -290 && S(g2p, 'ramp_A').k === 2.321 && S(g2p, 'ramp_A').c === 0);
-  const g2n = P(GEN2, { lock_out1_sw: 1, lock_out2_sw: 2 });
-  check('1.12 Gen2, nothing of the chains routed: chain A -> OUT1, chain B -> OUT2, no offset',
-        S(g2n, 'ramp_A').k === 2.321 && S(g2n, 'ramp_A').c === 0 && S(g2n, 'ramp_B').k === 2.3234 && S(g2n, 'ramp_B').c === 0);
-  const g2r = P(GEN2, { lock_out1_sw: 4, lock_out2_sw: 13 });
-  check('1.13 Gen2, sin_ref on OUT1: DAC 1 with offset; cos_1f not routed: internal',
-        S(g2r, 'sin_ref').k === 2.321 && S(g2r, 'sin_ref').c === -290 && near(S(g2r, 'cos_1f').k, 1.14651) && S(g2r, 'cos_1f').c === 0);
+  check('1.11 Gen2, ctrl_A on OUT2 (OUT1 off): ctrl_A k 2.3234 c -301, Ramp A nominal', S(g2o, 'ctrl_A').k === 2.3234 && S(g2o, 'ctrl_A').c === -301 &&
+        nomAll(g2o, ['ramp_A']));
+  const g2p = P(GEN2, { lock_out1_sw: 11, lock_out2_sw: 15 });
+  check('1.12 Gen2, PID A out on OUT1, aux_B on OUT2 (ctrl not routed): ctrl_A DAC 1 / ctrl_B DAC 2 without offset; PID A out, aux_B nominal',
+        S(g2p, 'ctrl_A').k === 2.321 && S(g2p, 'ctrl_A').c === 0 && S(g2p, 'ctrl_B').k === 2.3234 && S(g2p, 'ctrl_B').c === 0 &&
+        nomAll(g2p, ['pidA_out', 'aux_B', 'ramp_A']));
+  const g2n = P(GEN2, { lock_out1_sw: 13, lock_out2_sw: 2 });
+  check('1.13 Gen2, ctrl_B on OUT1, ctrl_A nowhere: ctrl_B DAC 1 c -290; ctrl_A default OUT1 c 0',
+        S(g2n, 'ctrl_B').k === 2.321 && S(g2n, 'ctrl_B').c === -290 && S(g2n, 'ctrl_A').k === 2.321 && S(g2n, 'ctrl_A').c === 0);
+  const g2r = P(GEN2, { lock_out1_sw: 4, lock_out2_sw: 5 });
+  check('1.14 Gen2, sin_ref on OUT1 and cos_1f on OUT2 (routed) and cos_2f (not): all nominal', nomAll(g2r, ['sin_ref', 'cos_1f', 'cos_2f', 'sq_quad']));
   const g2i = P(GEN2, { lock_pidA_sw: 10, lock_pidB_sw: 3 });
-  check('1.14 pidA_in = Ramp A (pidA_sw 10): scale of Ramp A; pidB_in = F1o: internal',
-        S(g2i, 'pidA_in').k === 2.321 && S(g2i, 'pidA_in').c === -290 && near(S(g2i, 'pidB_in').k, 1.14651) && S(g2i, 'pidB_in').c === 0);
-  check('1.15 selectors: scope 1 in1, 4 ctrl_A, 6 ramp_A, 8 pidA_in, 22 (Xo) int; lock trig 12 in1, 10 ramp_A, 0 int',
+  const g2j = P(GEN2, { lock_pidA_sw: 19, lock_pidB_sw: 0 });
+  check('1.14b PID inputs (Ramp A, F1o, aux_A, error): nominal', nomAll(g2i, ['pidA_in', 'pidB_in']) && nomAll(g2j, ['pidA_in', 'pidB_in']));
+  check('1.15 selectors: scope 1 in1, 4 ctrl_A, 6 ramp_A, 8 pidA_in, 22 (Xo) int; lock trig 12 in1, 14 in1_in2, 10 ramp_A, 0 int',
         osc(1) === 'in1' && osc(4) === 'ctrl_A' && osc(6) === 'ramp_A' && osc(8) === 'pidA_in' && osc(22) === 'int' &&
-        G('calibSigOfTrig')(12) === 'in1' && G('calibSigOfTrig')(10) === 'ramp_A' && G('calibSigOfTrig')(0) === 'int');
+        G('calibSigOfTrig')(12) === 'in1' && G('calibSigOfTrig')(14) === 'in1_in2' && G('calibSigOfTrig')(10) === 'ramp_A' && G('calibSigOfTrig')(0) === 'int');
   check('1.16 raw flag follows lock_osc_raw_mode', S(P(GEN2, { lock_osc_raw_mode: 1 }), 'in1').raw === true && S(g2, 'in1').raw === false);
 }
 
@@ -138,12 +153,12 @@ const osc = sw => G('calibSigOfOsc')(sw);
   if(out === null) check('2.0 gcc + test/sig_scale_dump.c', false, why);
   else {
     let bad = 0, cnt = 0, first = '';
-    const kinds = { input: 0, int: 1, out: 2 };
+    const kinds = { input: 0, mean: 1, out: 2, nom: 3 };
     for(const line of out.trim().split('\n')) {
       const v = line.trim().split(/\s+/).map(Number);
       const p = P(v[0] ? GEN2 : GEN1, { gain_ch1: v[2], gain_ch2: v[3], prb_att_ch1: v[4], prb_att_ch2: v[5], lock_out1_sw: v[6],
-                                         lock_out2_sw: v[7], lock_pidA_sw: v[8], lock_pidB_sw: v[9] });
-      const s = S(p, osc(v[1]));
+                                         lock_out2_sw: v[7], lock_pidA_sw: v[8], lock_pidB_sw: v[9], lock_signal_sw: v[13] });
+      const s = S(p, v[1] === 30 ? 'lockin' : v[1] === 31 ? 'in1_in2' : osc(v[1]));
       cnt++;
       // full scales: the C stores them as V * 2^32 / 100 (rounded): relative 1e-6
       if(!(Math.abs(s.k - v[10]) <= 1e-6 * v[10] + 1e-7) || s.c !== v[11] || kinds[s.kind] !== v[12]) {
@@ -151,37 +166,42 @@ const osc = sw => G('calibSigOfOsc')(sw);
         if(!first) first = line + ' -> page ' + JSON.stringify(s);
       }
     }
-    check('2.1 page = controller (sig_scale.h) for ' + cnt + ' cases (Gen1 / Gen2, random settings and scope signals)',
+    check('2.1 page = controller (sig_scale.h) for ' + cnt + ' cases (Gen1 / Gen2, random settings, scope signals, lock-in displays, in1-in2)',
           cnt === 800 && bad === 0, bad ? bad + ' differ, e.g. ' + first : '');
   }
 }
 
 // ---- 3. parsers --------------------------------------------------------------------------------------------------
 {
-  const g2 = P(GEN2), sr = S(g2, 'ramp_A'), si = S(g2, 'int'), s1 = S(P(GEN1), 'in1');
+  const g2 = P(GEN2), sr = S(g2, 'ramp_A'), si = S(g2, 'in1_in2'), s1 = S(P(GEN1), 'in1');
   const ptl = (str, s) => G('parseTrigLevel')(str, s);
-  check('3.1 Level trigger, internal Gen2: "0.1 V" -> 715, "100 mV" -> 715, "100" / "100 counts" / "1e2" -> 100',
+  check('3.1 Level trigger, in1-in2 Gen2 (mean 1.14651 V): "0.1 V" -> 715, "100 mV" -> 715, "100" / "100 counts" / "1e2" -> 100',
         ptl('0.1 V', si) === 715 && ptl('100 mV', si) === 715 && ptl('100', si) === 100 && ptl('100 counts', si) === 100 && ptl('1e2', si) === 100,
         [ptl('0.1 V', si), ptl('100 mV', si), ptl('100', si), ptl('100 counts', si), ptl('1e2', si)].join(' '));
   check('3.2 Level trigger, in1 Gen1 (correction +210): "0 V" -> -210, without scale (old sims) "0.1 V" -> 819',
         ptl('0 V', s1) === -210 && ptl('0.1 V') === 819, ptl('0 V', s1) + ' ' + ptl('0.1 V'));
-  const n = ptl('1 V', sr), back = G('calibToV')(n, sr);
-  check('3.3 Level trigger on Ramp A, Gen2 with ctrl_A on OUT1: "1 V" -> 3820, and back 1 V (within half a count)',
-        n === 3820 && Math.abs(back - 1) <= 0.5 * sr.k / 8192, n + ' -> ' + back.toFixed(6) + ' V');
+  const sc = S(g2, 'ctrl_A');
+  const n = ptl('1 V', sc), back = G('calibToV')(n, sc);
+  check('3.3 Level trigger with the ctrl_A scale (Gen2, OUT1, pure function): "1 V" -> 3820, and back 1 V (within half a count)',
+        n === 3820 && Math.abs(back - 1) <= 0.5 * sc.k / 8192, n + ' -> ' + back.toFixed(6) + ' V');
+  check('3.3b Level trigger on Ramp A (nominal since build 35): "0.5 V" -> 4096, "1 V" -> 8191 (limit)', ptl('0.5 V', sr) === 4096 && ptl('1 V', sr) === 8191,
+        ptl('0.5 V', sr) + ' ' + ptl('1 V', sr));
   const ctl = G('clickToTrigLevel');
-  check('3.4 click on the plot: 0.1 V internal Gen2 -> 715, raw 1234.4 -> 1234, no scale 0.6207 -> 5085',
+  check('3.4 click on the plot: 0.1 V in1-in2 Gen2 -> 715, raw 1234.4 -> 1234, no scale 0.6207 -> 5085',
         ctl(0.1, 0, si) === 715 && ctl(1234.4, 1, si) === 1234 && ctl(0.6207, 0) === 5085);
   const prc = G('parseRampCounts');
-  check('3.5 Ramp Controller Gen2: Offset "1 V" -> 3820 (offset of the DAC), Amp. p-p "1 V" -> 3530 (no offset), "500" -> 500',
-        prc('1 V', sr) === 3820 && prc('1 V', sr, true) === 3530 && prc('500', sr) === 500 && prc('500 mV') === 4096,
-        [prc('1 V', sr), prc('1 V', sr, true), prc('500', sr), prc('500 mV')].join(' '));
-  const g1r = S(P(GEN1), 'ramp_A');
-  check('3.6 Ramp Gen1 (DAC 1.0489 V): "0.5 V" -> 3905 (was 4096)', prc('0.5 V', g1r) === 3905, prc('0.5 V', g1r));
+  check('3.5 Ramp Controller Gen2 (Ramp A nominal since build 35): Offset "0.5 V" -> 4096, Amp. p-p "0.5 V" -> 4096, "500" -> 500; ctrl_A scale: Offset "1 V" -> 3820, Amp "1 V" -> 3530',
+        prc('0.5 V', sr) === 4096 && prc('0.5 V', sr, true) === 4096 && prc('500', sr) === 500 && prc('500 mV') === 4096 &&
+        prc('1 V', sc) === 3820 && prc('1 V', sc, true) === 3530,
+        [prc('0.5 V', sr), prc('0.5 V', sr, true), prc('500', sr), prc('500 mV'), prc('1 V', sc), prc('1 V', sc, true)].join(' '));
+  const g1r = S(P(GEN1), 'ramp_A'), g1c = S(P(GEN1), 'ctrl_A');
+  check('3.6 Gen1: Ramp "0.5 V" -> 4096 (nominal; build 34: 3905), ctrl_A scale "0.5 V" -> 3905', prc('0.5 V', g1r) === 4096 && prc('0.5 V', g1c) === 3905,
+        prc('0.5 V', g1r) + ' ' + prc('0.5 V', g1c));
   const txt = G('calibMvText');
-  check('3.7 calibMvText: Gen1 Ramp 5000 -> "640 mV" (was 610), span; Raw -> "5000 counts", half -> "0.5 counts"',
-        plain(txt(5000, g1r, 0)) === '640 mV' && plain(txt(5000, Object.assign({}, g1r, { raw: true }), 0)) === '5000 counts' &&
-        plain(txt(0.5, Object.assign({}, g1r, { raw: true }), 1)) === '0.5 counts' && plain(txt(-290, sr, 0)) === '-164 mV' &&
-        plain(txt(-290, sr, 0, true)) === '-82 mV', [txt(5000, g1r, 0), txt(-290, sr, 0), txt(-290, sr, 0, true)].map(plain).join(' | '));
+  check('3.7 calibMvText: Gen1 ctrl_A 5000 -> "640 mV", Ramp 5000 -> "610 mV"; Raw -> "5000 counts", half -> "0.5 counts"; Gen2 ctrl_A -290 -> -164 mV, span -82 mV',
+        plain(txt(5000, g1c, 0)) === '640 mV' && plain(txt(5000, g1r, 0)) === '610 mV' && plain(txt(5000, Object.assign({}, g1c, { raw: true }), 0)) === '5000 counts' &&
+        plain(txt(0.5, Object.assign({}, g1c, { raw: true }), 1)) === '0.5 counts' && plain(txt(-290, sc, 0)) === '-164 mV' &&
+        plain(txt(-290, sc, 0, true)) === '-82 mV', [txt(5000, g1c, 0), txt(5000, g1r, 0), txt(-290, sc, 0), txt(-290, sc, 0, true)].map(plain).join(' | '));
 }
 
 // ---- 4. labels of the page ---------------------------------------------------------------------------------------
@@ -254,37 +274,52 @@ function setFields(v) { for(const k in v) E(k).value = String(v[k]); }
   check('4.2 with the block, no calib params (older controller): the same mV (setpoint / 8192: 122.07 mV, it was / 8191: 122.09)',
         !rn.err && rn.lo === '-610 mV' && rn.hi === '610 mV' && /1221 mVpp/.test(rn.ramp) && rn.sp === '122.07 mV', JSON.stringify(rn));
   const r1 = run(PL(GEN1), true);
-  check('4.3 Gen1 RP2: Ramp -640 / 640 mV, 1280 mVpp (DAC 1.0489 V, +4.9 %); setpoint 122.07 mV; Vtrg 0 mV (error)',
-        !r1.err && r1.lo === '-640 mV' && r1.hi === '640 mV' && /1280 mVpp/.test(r1.ramp) && r1.sp === '122.07 mV' && r1.trg === 'Vtrg = 0 mV',
+  check('4.3 Gen1 RP2: Ramp -610 / 610 mV, 1221 mVpp (nominal since build 35; build 34: DAC 1.0489 V, 640 mV); setpoint 122.07 mV; Vtrg 0 mV (error)',
+        !r1.err && r1.lo === '-610 mV' && r1.hi === '610 mV' && /1221 mVpp/.test(r1.ramp) && r1.sp === '122.07 mV' && r1.trg === 'Vtrg = 0 mV',
         JSON.stringify(r1));
   const r1t = run(PL(GEN1, { lock_lock_trig_sw: 12 }), true);
   check('4.4 Gen1 RP2, level trigger on in1 (LV correction +210): 0 counts = 26 mV', !r1t.err && r1t.trg === 'Vtrg = 26 mV', JSON.stringify(r1t));
   const r2 = run(PL(GEN2), true);
-  check('4.5 Gen2, ctrl_A on OUT1: Ramp -1499 / 1334 mV ((n - 290) x 2.321 / 8192), 2833 mVpp, -82.2 mVdc; setpoint 139.95 mV',
-        !r2.err && r2.lo === '-1499 mV' && r2.hi === '1334 mV' && /2833 mVpp/.test(r2.ramp) && /-82\.2 mVdc/.test(r2.ramp) && r2.sp === '139.95 mV',
+  check('4.5 Gen2, ctrl_A on OUT1: Ramp -610 / 610 mV, 1221 mVpp, 0.0 mVdc (nominal since build 35; build 34: -1499 / 1334 mV); setpoint 122.07 mV (nominal; build 34: 139.95 mV)',
+        !r2.err && r2.lo === '-610 mV' && r2.hi === '610 mV' && /1221 mVpp/.test(r2.ramp) && /0\.0 mVdc/.test(r2.ramp) && r2.sp === '122.07 mV',
         JSON.stringify(r2));
   const rr = run(PL(GEN2, { lock_osc_raw_mode: 1, lock_lock_trig_sw: 12 }), true);
   check('4.6 Raw Mode (Gen2): the integers, no scale, no offset: -5000 / 5000 counts, 10000 counts pp, 0 counts dc, 1000, 0',
         !rr.err && rr.lo === '-5000 counts' && rr.hi === '5000 counts' && /10000 countspp/.test(rr.ramp) && /0 countsdc/.test(rr.ramp) &&
         rr.sp === '1000 counts' && rr.trg === 'Vtrg = 0 counts', JSON.stringify(rr));
   // a voltage typed in the ramp limit is converted with the calibration (Gen2, ctrl_A on OUT1)
-  fields.lock_ramp_hig_lim = '1 V';
+  fields.lock_ramp_hig_lim = '0.5 V';
   const rv = run(PL(GEN2), true);
-  check('4.7 Gen2: "1 V" typed in Ramp hig lim -> 3820 counts, label 1000 mV', E('lock_ramp_hig_lim').value === '3820' && rv.hi === '1000 mV',
+  check('4.7 Gen2: "0.5 V" typed in Ramp hig lim -> 4096 counts (nominal; build 34 with "1 V": 3820), label 500 mV', E('lock_ramp_hig_lim').value === '4096' && rv.hi === '500 mV',
         E('lock_ramp_hig_lim').value + ' ' + rv.hi);
   fields.lock_ramp_hig_lim = 5000;
   fields.lock_pidA_sp = '0.5 V';
   const rs = run(PL(GEN1), true);
   check('4.8 "0.5 V" typed in PID A setpoint (Gen1, error): 4096 counts, label 500.00 mV (parseInt gave 0 before)',
         E('lock_pidA_sp').value === '4096' && rs.sp === '500.00 mV', E('lock_pidA_sp').value + ' ' + rs.sp);
-  fields.lock_pidA_sp = 1000;
+  // units rule (build 35): with units -> calibrated conversion, also in Raw Mode; without units -> the integer as it is
+  fields.lock_pidA_sp = '0.5 V'; fields.lock_ramp_hig_lim = '0.5 V'; fields.lock_lock_trig_val = '0.1 V';
+  run(PL(GEN2, { lock_osc_raw_mode: 1, lock_lock_trig_sw: 12 }), true);
+  const rawV = [E('lock_pidA_sp').value, E('lock_ramp_hig_lim').value];
+  fields.lock_pidA_sp = '1234'; fields.lock_ramp_hig_lim = '4321'; fields.lock_lock_trig_val = '-77';
+  run(PL(GEN2, { lock_osc_raw_mode: 0 }), true);
+  const offN = [E('lock_pidA_sp').value, E('lock_ramp_hig_lim').value, E('lock_lock_trig_val').value];
+  run(PL(GEN2, { lock_osc_raw_mode: 1 }), true);
+  const rawN = [E('lock_pidA_sp').value, E('lock_ramp_hig_lim').value, E('lock_lock_trig_val').value];
+  check('4.8b units rule, Gen2: Raw Mode on, "0.5 V" in PID A setpoint and Ramp hig lim -> 4096 (nominal); ' +
+        'no units -> the integer unchanged with Raw Mode off and on',
+        rawV[0] === '4096' && rawV[1] === '4096' && offN.join() === '1234,4321,-77' && rawN.join() === '1234,4321,-77',
+        rawV.join() + ' | ' + offN.join() + ' | ' + rawN.join());
+  fields.lock_pidA_sp = 1000; fields.lock_ramp_hig_lim = 5000; fields.lock_lock_trig_val = 0;
 }
 
 // ---- 4b. lock-in display and Y range ----------------------------------------------------------------------------
 {
   const d = fnSrc('display_update');
-  check('4.9 display_update(): X .. F3 in V with the internal factor / 2047 / 8192; Raw Mode: the integers (scl = 1)',
-        /calibSigScale\(params\.local, 'int'\)\.k \/ 2047 \/ 8192/.test(d) && /if\(set_raw\) scl = 1;/.test(d));
+  check('4.9 display_update(): X .. sqF in V with the scale of the lock-in input (\'lockin\') / 2047 / 8192; Raw Mode: the integers (scl = 1); ' +
+        'calibDisplayKey() follows lock_signal_sw',
+        /calibSigScale\(params\.local, 'lockin'\)\.k \/ 2047 \/ 8192/.test(d) && /if\(set_raw\) scl = 1;/.test(d) &&
+        G('calibDisplayKey')(P(GEN2, { lock_signal_sw: 0 })) !== G('calibDisplayKey')(P(GEN2, { lock_signal_sw: 1 })));
   const u = fnSrc('updateRanges');
   check('4.10 updateRanges(): Raw Mode in counts (no mV / V)', /yunit = 'counts'/.test(u) && /yrange < 1 && !yraw/.test(u));
   check('4.11 calib_* are read-only keys (not sent, not saved in a config)', /'calib_in1_lv,calib_in1_hv/.test(js) &&

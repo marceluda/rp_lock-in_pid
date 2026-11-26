@@ -517,23 +517,33 @@ with $k$ the voltage of 8192 counts and $c$ a correction in counts, chosen by th
 controller, `src/sig_scale.h`, for the traces, the Measure table and the scope trigger, and in the page, block
 `[CALIB DISPLAY]` of `index.html`, for the labels):
 
+Rule of the user, 2.2.17-35 (Raw Mode off):
+
 | Signal | $k$ | $c$ |
 |---|---|---|
-| in1, in2 (direct readings) | full scale of that input in its range (*Gain settings*: Channel 1 = IN1, Channel 2 = IN2) × probe attenuation | ADC offset of that input and range |
-| Internal signals: error, in1-in2, signal_i, Xo … sqFo, PID inputs taken from them, references not routed to an output, the lock-in displays | mean of the IN1 and IN2 full scales of the range in use (× probe). IN1 and IN2 with different range or probe: mean of the LV full scales (approximate) | 0 (demodulated / mixed signals: the ADC offset is not theirs) |
-| Outputs: ctrl_A, Ramp A, PID A out, aux_A and the B ones (also a PID input taken from Ramp A / aux_A) | full scale of the DAC of the output they go to (*Out1* / *Out2*; chain A: ctrl_A, Ramp A, PID A out, aux_A), else OUT1 for A and OUT2 for B | −DAC offset only for the signal that is the integer of the DAC and, for ctrl_A / ctrl_B, also for its ramp (ctrl = ramp + PID out: the offset is counted once). Otherwise 0 |
-| References (sin_ref, cos_1f…, sq_ref…) routed directly to Out1 / Out2 | full scale of that DAC | −DAC offset |
+| in1, in2 (scope traces, Measure, trigger, labels) | full scale of that input in its range (*Gain settings*: Channel 1 = IN1, Channel 2 = IN2) × probe attenuation | ADC offset of that input and range |
+| in1-in2 (*Signal for trigger* 14) | mean of the IN1 and IN2 full scales of the range in use (× probe). IN1 and IN2 with different range or probe: mean of the LV full scales (approximate) | 0 |
+| Lock-in displays under the scope (X, Y, R, F1 … F3, sqX … sqF; labels only) | input calibration of the *Lock-in input*: in1 → IN1 full scale (range × probe), in2 → IN2, in1-in2 → the mean above; other inputs (references, Ramp A, aux): nominal 1 V | 0 (demodulated values) |
+| ctrl_A, ctrl_B (what an output gives) | full scale of the DAC of the output they go to (*Out1* / *Out2*); not routed: the DAC where another signal of its chain (Ramp A, PID A out, aux_A) is routed, else OUT1 for ctrl_A and OUT2 for ctrl_B | −DAC offset when routed directly to that output (volts at the connector), else 0 |
+| Everything else: error, Xo … sqFo and signal_i traces, PID inputs and set points, Ramp A / B, PID A / B out, aux_A / aux_B, references (routed to an output or not), square refs | **nominal** 1 V (8192 counts = 1 V, the factory conversion, the same on every board) | 0 |
 
-- **Labels of the page:** Ramp hig / low lim (scale of Ramp A), mVpp ($k$ only) and mVdc, the *freq* tab (Amp. p-p: $k$
-  only; Offset, low, high: with $c$), PID A / B set point (scale of the PID input chosen by its switch), $V_\mathrm{trg}$
-  of the level trigger (scale of its *Signal for trigger*), the lock-in displays (internal factor).
+In 2.2.17-34 the whole output chain and the routed references took the DAC scale (and the ramp of a routed ctrl the DAC
+offset), and error, Xo …, signal_i, the PID inputs taken from them and the references not routed the mean input factor.
+
+- **ctrl = ramp + PID out** holds in counts, not exactly in volts: ctrl_A / ctrl_B are shown with the DAC full scale
+  and offset, the ramp and the PID output with 8192 counts = 1 V. E.g. Gen2 with ctrl_A on Out1, ramp 5000 counts and
+  PID out 0: Ramp A reads 610 mV and ctrl_A $(5000 - 290)\cdot 2.321/8192$ = 1334 mV; RP2 (Gen1, DAC 1.0489 V):
+  610 mV and 640 mV.
+- **Labels of the page:** Ramp hig / low lim, mVpp and mVdc, the *freq* tab (Amp. p-p, Offset, low, high), PID A / B set
+  point: nominal; $V_\mathrm{trg}$ of the level trigger: scale of its *Signal for trigger* (in1 / in2 / in1-in2
+  calibrated, the others nominal); the lock-in displays: scale of the *Lock-in input*.
 - **Typed voltages** (*Level trigger*, *Amp. p-p*, *Offset*, click on the plot for the level trigger) are converted with
   the same scale: $n = \mathrm{round}(V \cdot 8192 / k - c)$, so the integer that the FPGA gets is the one that gives the
   voltage typed (within half a count). Plain numbers are counts as always. Also in Raw Mode.
 - **Raw Mode:** no scale and no offset anywhere: the labels show the integers (`counts`).
-- **Gen1 boards (format 1, e.g. RP2):** inputs 1.0000 V / 20 V as before (the labels of internal signals change by
-  $8192/8191$); **outputs: the DAC full scale of the EEPROM, 1.0489 V on RP2, so their labels and traces show 4.9 %
-  more than up to 2.2.17-33** (5000 counts: 640 mV, it was 610 mV). On a board without calibration: nominal values
+- **Gen1 boards (format 1, e.g. RP2):** inputs 1.0000 V / 20 V as before; **ctrl_A / ctrl_B: the DAC full scale of the EEPROM, 1.0489 V on RP2, so their traces show 4.9 % more
+  than up to 2.2.17-33**. Ramp, PID out, aux and references: 8192 counts = 1 V as before (5000 counts: 610 mV; in
+  2.2.17-34 they took the DAC scale too, 640 mV). On a board without calibration: nominal values
   (1 V / 20 V, DAC 1 V; 2 V on Gen2), the same labels as before.
 - **Gen2 (STEMlab 125-14 v2.0, format 5 / 6):** LV ≈ 1.15 V, HV ≈ 28.9 V and DAC ≈ 2.32 V (Hi-Z) per 8192 counts, DAC
   offsets of ≈ 300 counts (≈ 82 mV).
@@ -553,6 +563,14 @@ with a unit (v2.2.6, from lock_in+pid_harmonic v2.3.16; `parseTrigTime()`, `pars
 |---|---|---|---|---|
 | Time trigger | ticks of 8 ns | `s`, `ms`, `us` (`µs`), `ns`, `tick(s)` | 0 .. 4294967295 (34.36 s); larger values are clamped | `16.58 ms` → 2072500, `20 s` → 2500000000, `40 s` → 4294967295 |
 | Level trigger | counts | `V`, `mV`, `count(s)` | −8192 .. 8191 | `0.1 V` → 819, `120 mV` → 983, `5085` → 5085 (v2.2.17: volts with the calibration of the trigger signal, see [above](#volts-in-the-display-calibration-v2217); the examples are for 1 V / 8192 counts) |
+
+**Rule of the lock-in fields (2.2.17-35):** a value **with units** (`V`, `mV`) is converted with the scale of its
+signal ([above](#volts-in-the-display-calibration-v2217): calibrated for in1 / in2, in1-in2 and ctrl_A / B; nominal
+8192 counts = 1 V for the rest); a value **without units** is the integer of the
+FPGA, unchanged. The same with Raw Mode on and off. Fields with units: *Level trigger*, *Amp. p-p*, *Offset* of the
+*freq* tab (Ramp lim and PID set points have the same code but are number fields: only plain integers can be typed).
+The scope *Level* (*Trigger* menu) does not follow this rule yet: it takes a plain number, in V of the trigger
+channel with Raw Mode off (a unit is ignored: `100 mV` is read as 100 V and clipped) and in counts with Raw Mode on.
 
 An empty or invalid text (`abc`) is not sent: a red hint appears and the last value comes back. Values above $2^{24}$
 ticks (134 ms) go through the float parameters of the controller and are rounded to the float32 grid (≤ 1 µs).

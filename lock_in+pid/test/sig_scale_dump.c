@@ -4,9 +4,11 @@
  *
  *   gcc -Wall -Werror -Isrc -o /tmp/sig_scale_dump test/sig_scale_dump.c src/calib.c -lm && /tmp/sig_scale_dump
  *
- * One line per case: "set osc_sw gain1 gain2 att1 att2 out1_sw out2_sw pidA_sw pidB_sw  fs offs kind"; set 0 = Gen1 RP2
+ * One line per case: "set osc_sw gain1 gain2 att1 att2 out1_sw out2_sw pidA_sw pidB_sw  fs offs kind  signal_sw";
+ * osc_sw 0..29 = scope selector, 30 = the lock-in displays (RP_SIG_LOCKIN), 31 = in1-in2; set 0 = Gen1 RP2
  * (format 1), set 1 = Gen2 Pro v2.0 (format 6), the values of test/calib_test.c. The cases are a fixed pseudo-random
- * walk (same in the sim, which only reads this output).
+ * walk (same in the sim, which only reads this output). kind: 0 input, 1 mean input, 2 DAC (ctrl_A / ctrl_B), 3 nominal
+ * (everything else, build 35).
  */
 #include <stdio.h>
 #include <string.h>
@@ -47,13 +49,14 @@ int main(void)
             rp_sig_sel_t s;
             double fs;
             int32_t offs;
-            int osc = RND(30), k;
+            int osc = RND(32), k, sig;
             s.gain1 = RND(2); s.gain2 = RND(2); s.att1 = RND(2); s.att2 = RND(2);
-            s.out1_sw = RND(16); s.out2_sw = RND(16); s.pidA_sw = RND(20); s.pidB_sw = RND(20);
+            s.out1_sw = RND(16); s.out2_sw = RND(16); s.pidA_sw = RND(20); s.pidB_sw = RND(20); s.signal_sw = RND(13);
             if(i % 4 == 0) { s.gain2 = s.gain1; s.att2 = s.att1; }   /* same settings more often */
-            k = rp_sig_scale(&c, &s, rp_sig_of_osc_sw(osc), &fs, &offs);
-            printf("%d %d %d %d %d %d %d %d %d %d %.7f %d %d\n", set, osc, s.gain1, s.gain2, s.att1, s.att2,
-                   s.out1_sw, s.out2_sw, s.pidA_sw, s.pidB_sw, fs, (int)offs, k);
+            sig = (osc == 30) ? RP_SIG_LOCKIN : (osc == 31) ? RP_SIG_IN1_IN2 : rp_sig_of_osc_sw(osc);
+            k = rp_sig_scale(&c, &s, sig, &fs, &offs);
+            printf("%d %d %d %d %d %d %d %d %d %d %.7f %d %d %d\n", set, osc, s.gain1, s.gain2, s.att1, s.att2,
+                   s.out1_sw, s.out2_sw, s.pidA_sw, s.pidB_sw, fs, (int)offs, k, s.signal_sw);
         }
     }
     return 0;

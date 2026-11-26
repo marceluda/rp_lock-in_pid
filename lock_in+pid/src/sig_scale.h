@@ -1,31 +1,37 @@
 /**
- * @brief lock_in+pid: display scale of the signals (v2.2.17, 2nd commit)
+ * @brief lock_in+pid: display scale of the signals (v2.2.17, 2nd commit; final rule of the user: build 35)
  *
  * What one count of a signal of the FPGA is in volts, for the display only (scope traces, Measure table, scope
- * trigger level in volts). The FPGA always gets the same integers: nothing here changes a register.
+ * trigger level in volts; the page also for its mV labels, the lock-in displays and the V / mV typed in the fields).
+ * The FPGA always gets the same integers: nothing here changes a register. Raw Mode (lock_osc_raw_mode) does not use
+ * this: everything is shown as the plain integers.
  *
  * A signal is shown as  V = (n + c) * fs / 8192,  n the integer of the FPGA, fs the voltage of 8192 counts and c a
- * correction in counts (rp_sig_scale()). The rules (the page uses the same ones, block [CALIB DISPLAY] of index.html,
- * for its mV labels and the V / mV typed in the fields):
+ * correction in counts (rp_sig_scale()). The rules (the page uses the same ones, block [CALIB DISPLAY] of index.html):
  *
  *  - in1 / in2 (direct input readings): full scale of that input in its range (gain_ch1 / gain_ch2 = jumper of IN1 /
  *    IN2: 0 LV, 1 HV), times the probe attenuation of that input (prb_att_ch1 / prb_att_ch2), and the ADC offset
- *    correction of that input and range (calib.h). Before this commit the scope channel A used the settings and the
- *    full scale of IN1 for any signal, also in2 (and B those of IN2).
- *  - Internal signals derived from the inputs (error, in1-in2, signal_i, Xo .. sqFo, pidX_in from them, the
- *    references when they do not go to an output, "0"): one common factor, the mean of the IN1 and IN2 full scales
- *    of the range in use (times the probe attenuation). If IN1 and IN2 have different range or probe settings, the
- *    mean of the LV full scales without probe factor (approximate). No offset (they are demodulated, filtered or
- *    mixed signals: the ADC offset is not theirs).
- *  - Output signals (ctrl_A, Ramp A, PID A out, aux_A and the B ones): full scale of the DAC of the output they go
- *    to (be_chX_fs = FS_DAC / gainCalc): the output where the signal or its chain is routed by out1_sw / out2_sw
- *    (chain A = ctrl_A, Ramp A, PID A out, aux_A; first OUT1, then OUT2), else OUT1 for chain A and OUT2 for
- *    chain B. The DAC offset (c = -be_chX_dc_offs, official library: n = V*8192/FS + offset) only for the signal
- *    that IS the integer of the DAC (routed directly) and, for ctrl_A / ctrl_B, also for its ramp (ctrl = ramp +
- *    PID out: the offset counted once, in the ramp, so ramp + PID out = ctrl also in volts). Other output signals
- *    (e.g. PID A out added to the ramp) without offset.
- *  - References (sin_ref, cos_ref, cos_1f .. cos_3f, sq_ref, sq_quad, sq_phas): like an output signal when routed
- *    directly to OUT1 / OUT2, else like an internal signal.
+ *    correction of that input and range (calib.h). Kind INPUT.
+ *  - in1-in2 (the only pure combination of the two inputs; level trigger 14, out_sw 3): the mean of the IN1 and IN2
+ *    full scales of the range in use (times the probe attenuation); IN1 and IN2 with different range or probe: the
+ *    mean of the LV full scales without probe factor (approximate). c = 0. Kind MEAN.
+ *  - lock-in displays of the page (X, Y, R, F1 .. F3, sqX .. sqF; RP_SIG_LOCKIN): the input calibration of the
+ *    lock-in input (lock_signal_sw): in1 -> IN1 full scale (range x probe), in2 -> IN2, in1-in2 -> the mean above;
+ *    c = 0 (demodulated values). Other sources (references, Ramp A, aux): nominal. Not used by the controller.
+ *  - ctrl_A / ctrl_B (what an output gives; this App has no separate out1 / out2 signal): full scale of the DAC
+ *    (be_chX_fs = FS_DAC / gainCalc) of the output they go to. Routed directly by out1_sw / out2_sw (12 / 13; first
+ *    OUT1, then OUT2): that DAC and its offset (c = -be_chX_dc_offs, official library: n = V*8192/FS + offset), the
+ *    volts at the connector. Not routed: the DAC where another signal of its chain is routed (chain A = ctrl_A,
+ *    Ramp A, PID A out, aux_A), else OUT1 for ctrl_A and OUT2 for ctrl_B, c = 0. Kind OUT.
+ *  - Everything else (error, Xo .. sqFo and signal_i traces, PID inputs and set points, Ramp A / B, PID A / B out,
+ *    aux_A / aux_B, the references routed or not, square refs, "0"): the NOMINAL factory conversion, 8192 counts =
+ *    1 V, c = 0, the same on every board. Kind NOM.
+ *    Consequence: ctrl = ramp + PID out holds in counts, not exactly in volts (ctrl with the DAC full scale and offset,
+ *    ramp and PID out with 1 V / 8192): V(ctrl) = (V(ramp) + V(pid out)) * fs_DAC / 1 V + c * fs_DAC / 8192.
+ *
+ * History: build 34 gave the DAC scale to the whole output chain (and the DAC offset to the ramp of a routed ctrl), the
+ * references routed the DAC scale, and the internal signals (error, Xo .., signal_i, references not routed) the mean
+ * input factor.
  *
  * Header only (static inline): used by main.c (scale_ch1/2), worker.c (traces, Measure, trigger) and the host
  * tests (test/sig_scale_dump.c, compared with the page by test/calib_display_sim.js).
@@ -44,13 +50,16 @@ enum {
     RP_SIG_SIN_REF, RP_SIG_COS_REF, RP_SIG_COS_1F, RP_SIG_COS_2F, RP_SIG_COS_3F,
     RP_SIG_SQ_REF, RP_SIG_SQ_QUAD, RP_SIG_SQ_PHAS,
     RP_SIG_PIDA_IN, RP_SIG_PIDB_IN,
+    RP_SIG_IN1_IN2,            /* in1-in2 */
+    RP_SIG_LOCKIN,             /* lock-in displays of the page (scale of the lock-in input, lock_signal_sw) */
     RP_SIG_N
 };
 
 /* kind of scale (rp_sig_scale()) */
-#define RP_SIG_KIND_INPUT  0   /* direct input reading */
-#define RP_SIG_KIND_INT    1   /* internal, common input factor */
-#define RP_SIG_KIND_OUT    2   /* DAC */
+#define RP_SIG_KIND_INPUT  0   /* calibration of one input (in1 / in2; lock-in displays of in1 / in2 without offset) */
+#define RP_SIG_KIND_MEAN   1   /* mean of the IN1 / IN2 full scales (in1-in2), no offset */
+#define RP_SIG_KIND_OUT    2   /* DAC (ctrl_A / ctrl_B) */
+#define RP_SIG_KIND_NOM    3   /* everything else: nominal 8192 counts = 1 V, offset 0 */
 
 /* settings that choose the scale */
 typedef struct rp_sig_sel_s {
@@ -58,6 +67,7 @@ typedef struct rp_sig_sel_s {
     int att1, att2;            /* prb_att_ch1 / prb_att_ch2: 0 x1, 1 x10 */
     int out1_sw, out2_sw;      /* lock_out1_sw / lock_out2_sw */
     int pidA_sw, pidB_sw;      /* lock_pidA_sw / lock_pidB_sw */
+    int signal_sw;             /* lock_signal_sw: input of the lock-in (0 in1, 1 in2, 2 in1-in2, ..) */
 } rp_sig_sel_t;
 
 /* voltage of a full scale field (old units: V * 2^32 / 100) */
@@ -108,7 +118,8 @@ static inline int rp_sig_of_out_sw(int dac, int sw)
     case 12: return RP_SIG_CTRL_A;
     case 13: return RP_SIG_CTRL_B;
     case 15: return (dac == 1) ? RP_SIG_AUX_A : RP_SIG_AUX_B;
-    default: return RP_SIG_INT;   /* 3 in1-in2, 14 error */
+    case 3:  return RP_SIG_IN1_IN2;
+    default: return RP_SIG_INT;   /* 14 error */
     }
 }
 
@@ -120,16 +131,15 @@ static inline int rp_sig_chain(int sig)
     return 0;
 }
 
-static inline int rp_sig_is_ref(int sig)
+/* lock-in input selector (lock_signal_sw) -> signal (only in1, in2, in1-in2 matter: the others are nominal) */
+static inline int rp_sig_of_signal_sw(int sw)
 {
-    return (sig >= RP_SIG_SIN_REF && sig <= RP_SIG_SQ_PHAS);
-}
-
-/* the DAC offset of a DAC whose integer is the signal direct is counted in sig */
-static inline int rp_sig_carries(int sig, int direct)
-{
-    return (sig == direct) || (direct == RP_SIG_CTRL_A && sig == RP_SIG_RAMP_A) ||
-                              (direct == RP_SIG_CTRL_B && sig == RP_SIG_RAMP_B);
+    switch(sw) {
+    case 0:  return RP_SIG_IN1;
+    case 1:  return RP_SIG_IN2;
+    case 2:  return RP_SIG_IN1_IN2;
+    default: return RP_SIG_INT;   /* references, Ramp A, square refs, aux_A / aux_B, 0 */
+    }
 }
 
 /* full scale [V] of input 1 / 2 in LV (hv = 0) or HV */
@@ -140,7 +150,7 @@ static inline double rp_sig_in_fs(const rp_calib_params_t *c, int input, int hv)
     return rp_sig_fs_v(hv ? c->fe_ch2_fs_g_lo : c->fe_ch2_fs_g_hi);
 }
 
-/* common factor of the internal signals (see the top) */
+/* mean input full scale (in1-in2, see the top) */
 static inline double rp_sig_in_common_fs(const rp_calib_params_t *c, const rp_sig_sel_t *s)
 {
     int hv1 = (s->gain1 != 0), hv2 = (s->gain2 != 0), a1 = (s->att1 > 0), a2 = (s->att2 > 0);
@@ -153,41 +163,45 @@ static inline double rp_sig_in_common_fs(const rp_calib_params_t *c, const rp_si
  * returns the kind (RP_SIG_KIND_*) */
 static inline int rp_sig_scale(const rp_calib_params_t *c, const rp_sig_sel_t *s, int sig, double *fs_v, int32_t *offs)
 {
-    int d;
-    if(sig == RP_SIG_PIDA_IN) sig = rp_sig_of_pid_sw(s->pidA_sw);
+    int d, lockin = 0;
+    if(sig == RP_SIG_PIDA_IN) sig = rp_sig_of_pid_sw(s->pidA_sw);   /* (all nominal: kept for clarity) */
     if(sig == RP_SIG_PIDB_IN) sig = rp_sig_of_pid_sw(s->pidB_sw);
+    if(sig == RP_SIG_LOCKIN) { sig = rp_sig_of_signal_sw(s->signal_sw); lockin = 1; }
 
     if(sig == RP_SIG_IN1 || sig == RP_SIG_IN2) {
         int in = (sig == RP_SIG_IN1) ? 1 : 2;
         int hv = ((in == 1 ? s->gain1 : s->gain2) != 0);
         int att = ((in == 1 ? s->att1 : s->att2) > 0);
         *fs_v = rp_sig_in_fs(c, in, hv) * (att ? 10.0 : 1.0);
-        *offs = rp_calib_adc_offs(c, in, hv);
+        *offs = lockin ? 0 : rp_calib_adc_offs(c, in, hv);   /* demodulated values: no offset */
         return RP_SIG_KIND_INPUT;
     }
-    if(rp_sig_chain(sig) || rp_sig_is_ref(sig)) {
-        int direct[2];
+    if(sig == RP_SIG_IN1_IN2) {
+        *fs_v = rp_sig_in_common_fs(c, s);
+        *offs = 0;
+        return RP_SIG_KIND_MEAN;
+    }
+    if(sig == RP_SIG_CTRL_A || sig == RP_SIG_CTRL_B) {
+        int direct[2], dac;
         direct[0] = rp_sig_of_out_sw(1, s->out1_sw);
         direct[1] = rp_sig_of_out_sw(2, s->out2_sw);
         for(d = 0; d < 2; d++) {
-            if(rp_sig_carries(sig, direct[d])) {
+            if(direct[d] == sig) {     /* routed: that DAC, with its offset */
                 *fs_v = rp_sig_fs_v(d ? c->be_ch2_fs : c->be_ch1_fs);
                 *offs = -(d ? c->be_ch2_dc_offs : c->be_ch1_dc_offs);
                 return RP_SIG_KIND_OUT;
             }
         }
-        if(rp_sig_chain(sig)) {
-            int dac = rp_sig_chain(sig) - 1;    /* default: A -> OUT1, B -> OUT2 */
-            for(d = 0; d < 2; d++)
-                if(rp_sig_chain(direct[d]) == rp_sig_chain(sig)) { dac = d; break; }
-            *fs_v = rp_sig_fs_v(dac ? c->be_ch2_fs : c->be_ch1_fs);
-            *offs = 0;
-            return RP_SIG_KIND_OUT;
-        }
+        dac = rp_sig_chain(sig) - 1;    /* default: ctrl_A -> OUT1, ctrl_B -> OUT2 */
+        for(d = 0; d < 2; d++)
+            if(rp_sig_chain(direct[d]) == rp_sig_chain(sig)) { dac = d; break; }
+        *fs_v = rp_sig_fs_v(dac ? c->be_ch2_fs : c->be_ch1_fs);
+        *offs = 0;
+        return RP_SIG_KIND_OUT;
     }
-    *fs_v = rp_sig_in_common_fs(c, s);
+    *fs_v = 1.0;    /* everything else: nominal 8192 counts = 1 V (build 35) */
     *offs = 0;
-    return RP_SIG_KIND_INT;
+    return RP_SIG_KIND_NOM;
 }
 
 #ifdef LOCK_OSCA_SW
@@ -202,6 +216,7 @@ static inline void rp_sig_sel_of_params(rp_sig_sel_t *s, const rp_app_params_t *
     s->out2_sw = (int)p[LOCK_OUT2_SW].value;
     s->pidA_sw = (int)p[LOCK_PIDA_SW].value;
     s->pidB_sw = (int)p[LOCK_PIDB_SW].value;
+    s->signal_sw = (int)p[LOCK_SIGNAL_SW].value;
 }
 
 /* scale of the signal shown on scope channel A (ch 0) or B (ch 1) */
