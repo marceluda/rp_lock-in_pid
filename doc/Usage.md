@@ -540,7 +540,9 @@ offset), and error, Xo …, signal_i, the PID inputs taken from them and the ref
 - **Typed voltages** (*Level trigger*, *Amp. p-p*, *Offset*, click on the plot for the level trigger) are converted with
   the same scale: $n = \mathrm{round}(V \cdot 8192 / k - c)$, so the integer that the FPGA gets is the one that gives the
   voltage typed (within half a count). Plain numbers are counts as always. Also in Raw Mode.
-- **Raw Mode:** no scale and no offset anywhere: the labels show the integers (`counts`).
+- **Raw Mode:** no scale and no offset anywhere: the labels show the integers (`counts`; `3124 counts pp`, `0 counts dc`
+  since 2.2.17-36), and the titles of the lock-in displays say `X [int]`, `ϕ [deg]` … (back to `X`, `ϕ` … with Raw
+  Mode off since 2.2.17-36: bug 10).
 - **Gen1 boards (format 1, e.g. RP2):** inputs 1.0000 V / 20 V as before; **ctrl_A / ctrl_B: the DAC full scale of the EEPROM, 1.0489 V on RP2, so their traces show 4.9 % more
   than up to 2.2.17-33**. Ramp, PID out, aux and references: 8192 counts = 1 V as before (5000 counts: 610 mV; in
   2.2.17-34 they took the DAC scale too, 640 mV). On a board without calibration: nominal values
@@ -571,6 +573,8 @@ FPGA, unchanged. The same with Raw Mode on and off. Fields with units: *Level tr
 *freq* tab (Ramp lim and PID set points have the same code but are number fields: only plain integers can be typed).
 The scope *Level* (*Trigger* menu) does not follow this rule yet: it takes a plain number, in V of the trigger
 channel with Raw Mode off (a unit is ignored: `100 mV` is read as 100 V and clipped) and in counts with Raw Mode on.
+Since 2.2.17-36 the field shows the volts rounded to one decimal more than one ADC count needs (5 decimals at
+$\pm 1.08$ V, 4 with a probe ×10 or HV; it showed `0,249999689324`); the level itself is not rounded.
 
 An empty or invalid text (`abc`) is not sent: a red hint appears and the last value comes back. Values above $2^{24}$
 ticks (134 ms) go through the float parameters of the controller and are rounded to the float32 grid (≤ 1 µs).

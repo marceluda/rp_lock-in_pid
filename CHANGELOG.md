@@ -63,6 +63,29 @@ the OS 2.x (reset → format 6, factory reset → format 5, `calib -dn` / `-in6`
 - `controllerhf.so` rebuilt; FPGA unchanged (`fpga.bit.bin` `3ba3b00a…`, `red_pitaya.bit` `963dc38d…`).
   Package `lock_in+pid-2.2.17-33-devbuild`.
 
+### v2.2.17, 4th commit (build 36) - Fixes of the board test of 2.2.17-34: lock-in titles after Raw Mode, rounded scope Level, "counts pp"
+
+Found by the board test of 2.2.17-34 (RP2, `reportes/lock-in_pid.md`), also present in build 35. Web page only (C
+controller and FPGA unchanged; `controllerhf.so` rebuilt only for the build number).
+
+- FIXED (bug 10) **titles of the lock-in displays after Raw Mode on → off:** they stayed "X [int]", "Y [int]", "R [int]",
+  "ϕ [deg]", "F1 [int]" … with the values already in V. `display_update()` remembered the previous mode with
+  `$('#btn_disp_units').data('checked')`, a button that does not exist in this page (always `undefined`), so the branch
+  that writes "X", "Y" … back never ran. Now `last_disp_units` is the Raw Mode of the last update.
+- FIXED **scope trigger *Level* field with unrounded volts** (`0,249999689324`: `trig_level` is the page value / scale,
+  shown × scale). The field (`trigLevelText()` and `updateTriggerSlider()`) rounds the volts to one decimal more than
+  one ADC count needs (`trigLevelDecimals()`: 5 decimals at $\pm 1.08$ V, 4 with a probe ×10 / HV); Raw Mode whole
+  counts as before. Display only: the parameter keeps its value, and leaving the field with the same (rounded) value
+  does not replace the level by the rounded one. The units behaviour of the scope fields is unchanged (pending user).
+- FIXED **missing space in Raw Mode:** "3124 countspp" / "2343 countsdc" (Ramp limits text and *Amp. p-p* / *Offset*
+  of the Ramp Controller *freq* tab) → "3124 counts pp" / "2343 counts dc" (`calibSfx()`); volts as before
+  ("1221 mVpp", "0.0 mVdc").
+- Tests: new `test/disp_labels_sim.js` (real `display_update()` with a mocked jQuery, Raw Mode off / on / on / off / on
+  / off: 7 checks; build 35 fails 3); `test/raw_trigger_sim.js` 1.7 rewritten (rounding), new 1.8, 1.9, 4.7, 4.8, 7.2b
+  (58/58); `test/calib_display_sim.js` 4.6 expects "counts pp" / "counts dc" (44/44). Other node sims, `node --check`,
+  `calib_test.c` 38/38, `trig_level_test` ALL PASS, `auto_set_c_sim` 70 OK.
+- Package `lock_in+pid-2.2.17-36-devbuild` (FPGA unchanged).
+
 ### v2.2.17, 3rd commit (build 35) - Final calibration rule of the display: inputs calibrated, ctrl_A / ctrl_B with the DAC, everything else nominal
 
 Decision of the user after 2.2.17-34 (Raw Mode off; **Raw Mode on: plain integers everywhere, unchanged**). FPGA and

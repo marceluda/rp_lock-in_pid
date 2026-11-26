@@ -451,7 +451,7 @@
     return true;
   }
   // [FORCEX END]
-  last_disp_units=false;
+  last_disp_units=false;   // v2.2.17 (build 36): Raw Mode of the last display_update() (labels "X [int]" ... shown)
   lasttsp=Math.floor((new Date().getTime())/1000);
   last_unit_mode = 0 ;
 
@@ -591,8 +591,10 @@
         var tlev = parseLocalFloat($(this).val());
         if(! isNaN(tlev)) {
           // v2.2.14: V, or ADC counts in Raw Mode (see [RAW TRIGGER]), limited to the range of the scope (the field
-          // shows the limited value)
-          params.local.trig_level = pageToTrigLevel(tlev, params.local, params.original);
+          // shows the limited value). v2.2.17 (build 36): the field shows the level rounded (trigLevelText()): the same
+          // value keeps the level as it is (not the rounded value)
+          if(tlev !== Number(trigLevelText(params.local.trig_level, params.local)))
+            params.local.trig_level = pageToTrigLevel(tlev, params.local, params.original);
           $(this).val(floatToLocalString(trigLevelText(params.local.trig_level, params.local)));
           updateTriggerSlider(undefined, false);
           redrawPlot();
@@ -2079,9 +2081,9 @@
     if(cs) {   // v2.2.17 (2nd commit): calibrated (DAC of Ramp A, offset if its ctrl_A is the output), counts in Raw Mode
       $('#lock_ramp_low_lim_text').html( "<small><b>" + calibMvText(lock_ramp_low_lim, cs, 0) + "</b></small>" );
       $('#lock_ramp_hig_lim_text').html( "<small><b>" + calibMvText(lock_ramp_hig_lim, cs, 0) + "</b></small>" );
-      txt  =  "<p><b>" + calibMvText(lock_ramp_hig_lim - lock_ramp_low_lim, cs, 0, true) + "pp</b>" ;
+      txt  =  "<p><b>" + calibSfx(calibMvText(lock_ramp_hig_lim - lock_ramp_low_lim, cs, 0, true), "pp") + "</b>" ;
       txt +=  " <br> " ;
-      txt +=  "<b>" + calibMvText((lock_ramp_hig_lim + lock_ramp_low_lim)/2, cs, 1) + "dc</b></p>" ;
+      txt +=  "<b>" + calibSfx(calibMvText((lock_ramp_hig_lim + lock_ramp_low_lim)/2, cs, 1), "dc") + "</b></p>" ;
     } else {
     $('#lock_ramp_low_lim_text').html( "<small><b>" + toFixedNz(lock_ramp_low_lim/8192*1000, 0) + "&nbsp;mV</b></small>" );
     $('#lock_ramp_hig_lim_text').html( "<small><b>" + toFixedNz(lock_ramp_hig_lim/8192*1000, 0) + "&nbsp;mV</b></small>" );
@@ -2779,7 +2781,9 @@
     $('#disp_error_mean' ).html( error_mean );
     $('#disp_error_std'  ).html( error_std );
 
-    last_disp_units=$('#btn_disp_units').data('checked');
+    // v2.2.17 (build 36, bug 10): the Raw Mode of this update. It read $('#btn_disp_units').data('checked'), a button
+    // that does not exist (undefined): after Raw Mode on -> off the titles stayed "X [int]", "Y [int]" ...
+    last_disp_units = !!set_raw;
 
   }
 
@@ -3321,9 +3325,18 @@
   // text of the Level field: whole counts in Raw Mode, V as before. v2.2.15: Math.round (halves upwards) is also the
   // rounding of the controller (src/fpga.c osc_fpga_cnv_cnt_to_trig_v(): floor(x + 0.5), it was roundf(): -2.5 -> -3
   // while the field showed -2), and the AUTO gives whole counts in Raw Mode (it gave half counts)
+  // v2.2.17 (build 36): in volts rounded to trigLevelDecimals() (it showed 0,249999689324: trig_level is the page
+  // value / scale, back * scale). Display only: the param keeps its value (blur handler: the same text, the same level)
   function trigLevelText(level, p) {
     var v = trigLevelToPage(level, p);
-    return trigRaw(p) ? Math.round(v) : v;
+    return trigRaw(p) ? Math.round(v) : Number(v.toFixed(trigLevelDecimals(p)));
+  }
+  // decimals of the level in volts: one more than the step of one ADC count (full scale +-gui_reset_y_range/2, page
+  // units) needs: 5 with +-1.08 V (0,24414 V = 1852 counts), 4 with a probe x10 / HV (+-10.8 V)
+  function trigLevelDecimals(p) {
+    var y = Number(p && p.gui_reset_y_range) / 2;
+    if(!(y > 0) || !isFinite(y)) y = 1;
+    return Math.max(0, Math.min(12, Math.ceil(-Math.log10(y / 8192)) + 1));
   }
   // trig_level when Raw Mode is switched (counts <-> normalized V), so the scope triggers at about the same point:
   // counts = V_norm * 8192 / max_norm, with max_norm = (gui_reset_y_range / 2) / max(scale_ch1, scale_ch2), the ADC
@@ -3441,6 +3454,9 @@
     if(s.raw) return toFixedNz(n, (Math.round(Number(n)) === Number(n)) ? 0 : 1) + '&nbsp;counts';
     return toFixedNz(calibToV(n, s, span) * 1000, digits === undefined ? 0 : digits) + '&nbsp;mV';
   }
+  // v2.2.17 (build 36): a suffix after the label (pp, dc): "1221 mVpp" as before, "3124 counts pp" in Raw Mode (it
+  // gave "3124 countspp")
+  function calibSfx(txt, sfx) { return (/counts$/.test(String(txt)) ? txt + '&nbsp;' : txt) + sfx; }
   // value of a field: an integer (counts), or a voltage with units ("500 mV", "0.5 V", decimal point or comma),
   // converted with the scale s (span: an amplitude). NaN if not valid. Not limited.
   function calibParseCounts(str, s, span) {
@@ -3852,6 +3868,8 @@
     if(cs) return calibMvText(counts, cs, digits === undefined ? 0 : digits, span);
     return toFixedNz(counts / 8192 * 1000, digits === undefined ? 0 : digits) + '&nbsp;mV';
   }
+  // v2.2.17 (build 36): calibSfx() ("counts pp"), plain suffix without [CALIB DISPLAY] (node sims)
+  function rampSfx(txt, sfx) { return (typeof calibSfx === 'function') ? calibSfx(txt, sfx) : txt + sfx; }
   // v2.2.17 (2nd commit): scale of Ramp A ([CALIB DISPLAY]), null without it (node sims: 8192 counts = 1 V)
   function rampCalib() {
     return (typeof calibSigScale === 'function' && params.local) ? calibSigScale(params.local, 'ramp_A') : null;
@@ -3904,10 +3922,10 @@
               ', set&nbsp;' + rampFmtSI(ramp_f_nominal, 'Hz', 4) : '');
     if(isNaN(parseRampFreq($('#ramp_f_freq').val()))) t += bad;
     $('#ramp_f_freq_text').html(t + '</small>');
-    t = '<small><b>' + rampMv(ao.amp, 0, true) + 'pp</b> (low&nbsp;' + rampMv(low) + ', high&nbsp;' + rampMv(hig) + ')';
+    t = '<small><b>' + rampSfx(rampMv(ao.amp, 0, true), 'pp') + '</b> (low&nbsp;' + rampMv(low) + ', high&nbsp;' + rampMv(hig) + ')';
     if(isNaN(parseRampCounts($('#ramp_f_amp').val()))) t += bad;
     $('#ramp_f_amp_text').html(t + '</small>');
-    t = '<small><b>' + rampMv((low + hig) / 2, 1) + 'dc</b>';
+    t = '<small><b>' + rampSfx(rampMv((low + hig) / 2, 1), 'dc') + '</b>';
     if(isNaN(parseRampCounts($('#ramp_f_off').val()))) t += bad;
     $('#ramp_f_off_text').html(t + '</small>');
   }
@@ -6814,7 +6832,9 @@
 
     if(y === undefined) {
       if(update_input !== false) {
-        $('#trig_level').not(':focus').val(floatToLocalString(trigRaw(params.local) ? Math.round(tlev) : tlev));
+        // v2.2.17 (build 36): volts rounded as trigLevelText() (it showed 0,249999689324); display only
+        $('#trig_level').not(':focus').val(floatToLocalString(trigRaw(params.local) ? Math.round(tlev) :
+                                                              Number(tlev.toFixed(trigLevelDecimals(params.local)))));
       }
       y = plot.getAxes().yaxis.p2c(tlev);
     }

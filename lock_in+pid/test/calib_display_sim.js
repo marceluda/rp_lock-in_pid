@@ -284,8 +284,9 @@ function setFields(v) { for(const k in v) E(k).value = String(v[k]); }
         !r2.err && r2.lo === '-610 mV' && r2.hi === '610 mV' && /1221 mVpp/.test(r2.ramp) && /0\.0 mVdc/.test(r2.ramp) && r2.sp === '122.07 mV',
         JSON.stringify(r2));
   const rr = run(PL(GEN2, { lock_osc_raw_mode: 1, lock_lock_trig_sw: 12 }), true);
+  // build 36: a space before pp / dc in Raw Mode (it was "10000 countspp", "0 countsdc")
   check('4.6 Raw Mode (Gen2): the integers, no scale, no offset: -5000 / 5000 counts, 10000 counts pp, 0 counts dc, 1000, 0',
-        !rr.err && rr.lo === '-5000 counts' && rr.hi === '5000 counts' && /10000 countspp/.test(rr.ramp) && /0 countsdc/.test(rr.ramp) &&
+        !rr.err && rr.lo === '-5000 counts' && rr.hi === '5000 counts' && /10000 counts pp/.test(rr.ramp) && /0 counts dc/.test(rr.ramp) &&
         rr.sp === '1000 counts' && rr.trg === 'Vtrg = 0 counts', JSON.stringify(rr));
   // a voltage typed in the ramp limit is converted with the calibration (Gen2, ctrl_A on OUT1)
   fields.lock_ramp_hig_lim = '0.5 V';
