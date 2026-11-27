@@ -534,6 +534,11 @@ offset), and error, Xo …, signal_i, the PID inputs taken from them and the ref
   and offset, the ramp and the PID output with 8192 counts = 1 V. E.g. Gen2 with ctrl_A on Out1, ramp 5000 counts and
   PID out 0: Ramp A reads 610 mV and ctrl_A $(5000 - 290)\cdot 2.321/8192$ = 1334 mV; RP2 (Gen1, DAC 1.0489 V):
   610 mV and 640 mV.
+- **PID inputs in1 / in2 / in1-in2** (PID input 22 / 23 / 24): nominal (as in 2.2.17; lock_in+pid_plus and the Dual use the input calibration
+  there). This is a pending decision of the user, kept as a one-line switch (since v2.2.18): `RP_SIG_PID_IN_CALIB` in
+  `src/sig_scale.h` and `calib_pid_in_calib` in `[CALIB DISPLAY]` of `index.html`, changed together.
+- **Number format of the lock-in displays** (v2.2.18): plain decimals with an SI prefix, with at least the digits of the
+  integer part (`116 uV`); never exponential notation (bug 11: with in2 in HV a display read `1.2e+2 uV`).
 - **Labels of the page:** Ramp hig / low lim, mVpp and mVdc, the *freq* tab (Amp. p-p, Offset, low, high), PID A / B set
   point: nominal; $V_\mathrm{trg}$ of the level trigger: scale of its *Signal for trigger* (in1 / in2 / in1-in2
   calibrated, the others nominal); the lock-in displays: scale of the *Lock-in input*.

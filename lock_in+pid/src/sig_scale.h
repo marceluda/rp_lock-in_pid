@@ -28,6 +28,11 @@
  *    1 V, c = 0, the same on every board. Kind NOM.
  *    Consequence: ctrl = ramp + PID out holds in counts, not exactly in volts (ctrl with the DAC full scale and offset,
  *    ramp and PID out with 1 V / 8192): V(ctrl) = (V(ramp) + V(pid out)) * fs_DAC / 1 V + c * fs_DAC / 8192.
+ *  - PID inputs fed directly by in1 / in2 / in1-in2 (lock_pidA_sw / lock_pidB_sw 22 / 23 / 24): nominal (the rule of
+ *    2.2.17; lock_in+pid_plus and the Dual give them the input calibration). PENDING DECISION of the user: ONE-LINE
+ *    SWITCH RP_SIG_PID_IN_CALIB below (0 nominal, 1 input calibration with the ADC offset, as plus); the page has the
+ *    same switch (calib_pid_in_calib of [CALIB DISPLAY]): change both (test/calib_display_sim.js checks that they
+ *    agree). (v2.2.18; the same switch as the other lock-in Apps.)
  *
  * History: build 34 gave the DAC scale to the whole output chain (and the DAC offset to the ramp of a routed ctrl), the
  * references routed the DAC scale, and the internal signals (error, Xo .., signal_i, references not routed) the mean
@@ -41,6 +46,12 @@
 
 #include <stdint.h>
 #include "calib.h"
+
+/* ONE-LINE SWITCH (pending decision of the user): PID inputs in1 / in2 / in1-in2 with the input calibration (1) or
+ * nominal (0, current rule). The page: calib_pid_in_calib of [CALIB DISPLAY] (index.html), the same value. */
+#ifndef RP_SIG_PID_IN_CALIB
+#define RP_SIG_PID_IN_CALIB 0
+#endif
 
 /* signals (not FPGA codes: the selectors map their codes to these) */
 enum {
@@ -89,7 +100,8 @@ static inline int rp_sig_of_osc_sw(int sw)
     return RP_SIG_INT;   /* 20 square ref (bin), 21 signal_i, 22.. Xo .. sqFo */
 }
 
-/* PID input selector (lock_pidA_sw / lock_pidB_sw) -> signal */
+/* PID input selector (lock_pidA_sw / lock_pidB_sw; lock.v i_muxer5_pidA/B) -> signal; in1, in2, in1-in2 (22, 23,
+ * 24) by the switch RP_SIG_PID_IN_CALIB (0: nominal) */
 static inline int rp_sig_of_pid_sw(int sw)
 {
     static const int t[] = {
@@ -97,7 +109,12 @@ static inline int rp_sig_of_pid_sw(int sw)
         RP_SIG_SQ_REF, RP_SIG_SQ_QUAD, RP_SIG_SQ_PHAS, RP_SIG_AUX_A };
     if(sw >= 10 && sw <= 19)
         return t[sw - 10];
-    return RP_SIG_INT;   /* 0 error, 1..8 Xo .. sqFo, 9 signal_i */
+    switch(sw) {
+    case 22: return RP_SIG_PID_IN_CALIB ? RP_SIG_IN1 : RP_SIG_INT;
+    case 23: return RP_SIG_PID_IN_CALIB ? RP_SIG_IN2 : RP_SIG_INT;
+    case 24: return RP_SIG_PID_IN_CALIB ? RP_SIG_IN1_IN2 : RP_SIG_INT;
+    }
+    return RP_SIG_INT;   /* 0 error, 1..8 Xo .. sqFo, 9 signal_i, 20 aux_B, 21 test14, 25.. 0 */
 }
 
 /* output selector (lock_out1_sw: dac 1, lock_out2_sw: dac 2) -> signal that is the integer of the DAC */
@@ -164,7 +181,7 @@ static inline double rp_sig_in_common_fs(const rp_calib_params_t *c, const rp_si
 static inline int rp_sig_scale(const rp_calib_params_t *c, const rp_sig_sel_t *s, int sig, double *fs_v, int32_t *offs)
 {
     int d, lockin = 0;
-    if(sig == RP_SIG_PIDA_IN) sig = rp_sig_of_pid_sw(s->pidA_sw);   /* (all nominal: kept for clarity) */
+    if(sig == RP_SIG_PIDA_IN) sig = rp_sig_of_pid_sw(s->pidA_sw);   /* (all nominal unless RP_SIG_PID_IN_CALIB) */
     if(sig == RP_SIG_PIDB_IN) sig = rp_sig_of_pid_sw(s->pidB_sw);
     if(sig == RP_SIG_LOCKIN) { sig = rp_sig_of_signal_sw(s->signal_sw); lockin = 1; }
 

@@ -1,6 +1,26 @@
 
 # Devbuild  changes
 
+## v2.2.18 - 2026-11-26 - Bug 11: no exponential notation in the lock-in displays; switch of the PID inputs in1 / in2 / in1-in2 (web page + display rule of the controller; FPGA unchanged)
+
+- FIXED **bug 11** (found by testAgent in the board test of `lock_in+pid_harmonic` 2.3.33-75): with *Lock-in input*
+  in2 and *Channel 2* HV the display F2 = 97 counts read `1.2e+2 uV`. `display_update()` gives `format_oom()` the
+  number of digits of the integer of the FPGA (`String(lock_F2).length`) as the precision of `toPrecision()`; with the
+  scale of HV ($\times 20$), of a probe ($\times 10$) or after the change of prefix, the value has more digits in its
+  integer part than that and `toPrecision()` switched to exponential notation (also at a decade: 99.96 with precision 2
+  gave `1.0e+2`). `format_oom()` now uses at least the digits of the integer part (115.7 µV → `116 uV`), also when the
+  rounding reaches the next decade (99.96 → `100`) or 1000 (next prefix: 999.96 µV → `1.00 mV`), shows `---` for a value
+  that is not finite and keeps the prefixes in p … T. The same function serves every lock-in display of the page
+  (X, Y, R, ϕ, F1, F2, F3 and the square lock-in sqX, sqY, sqR, sqϕ) and the times of the lock capture: no label uses exponential notation any more. Web page only.
+- ADDED the **one-line switch of the PID inputs fed directly by in1 / in2 / in1-in2** (`lock_pidA_sw` / `lock_pidB_sw` 22 / 23 / 24), as
+  `lock_in+pid_harmonic2` 2.4.16, `_hf` 2.3.23 and `_sq` 2.0.12: `RP_SIG_PID_IN_CALIB` in `src/sig_scale.h` (controller:
+  scope traces, Measure, trigger) and `calib_pid_in_calib` in the `[CALIB DISPLAY]` block of `index.html` (labels of the
+  page), **default 0 / `false`** (nominal, 8192 counts = 1 V, the rule of 2.2.17: no change of behaviour). Pending decision of the user, so that all
+  the lock-in Apps match; change both lines together (`test/calib_display_sim.js` checks that they agree and tests
+  both positions against the C).
+- Tests: `disp_labels_sim` 10/10 (new 11.1-11.3: the real `format_oom()` of the page, the case of the board, a sweep of 331 integers × 2 signs × 12 scales through the real `display_update()`; the page before this fix fails 3 of them), `calib_display_sim` 48/48 (new 1.14c, 1.14e, 2.2, 2.3; `test/sig_scale_dump.c` now draws the PID inputs 0 … 24, so 22 … 24 are in the 800 cases), the other tests unchanged and passing.
+- `controllerhf.so` rebuilt; FPGA unchanged. Package `lock_in+pid-2.2.18-37-devbuild`. Not tested on a board.
+
 ## v2.2.17 - 2026-11-26 - Calibration of the EEPROM in the universal format (5 / 6, STEMlab 125-14 Gen2), ADC offset subtracted, LV offset, Gen2 DAC full scale (C controller + a warning on the page; FPGA unchanged)
 
 Bug reported by a user of a **STEMlab 125-14 Pro v2.0 (Gen2)** with OS 2.07-48: with IN1 / IN2 in LV and nothing

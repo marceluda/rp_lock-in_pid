@@ -4,7 +4,9 @@
 //      calibration of the lock-in input; ctrl_A / ctrl_B the DAC; everything else nominal (8192 counts = 1 V).
 //   1. calibSigScale(): scale of each kind of signal with no calibration params (old controller: 8192 counts = 1 V),
 //      with the calibration of RP2 (Gen1, format 1) and of a Gen2 Pro v2.0 (format 6), the values of test/calib_test.c.
-//   2. The same table as the controller (src/sig_scale.h, compiled with gcc: test/sig_scale_dump.c): 800 cases.
+//   2. The same table as the controller (src/sig_scale.h, compiled with gcc: test/sig_scale_dump.c): 800 cases, with
+//      the one-line switch of the PID inputs in1 / in2 / in1-in2 (v2.2.18, calib_pid_in_calib / RP_SIG_PID_IN_CALIB,
+//      pending decision) in its position (0) and in the other one (1).
 //   3. Parsers with units (Level trigger, click on the plot, Amp. p-p / Offset of the Ramp Controller): the integer
 //      that the FPGA gets gives back the voltage typed (V = (n + c) k / 8192).
 //   4. Labels of the page (real lock_ramp_step_update(), lock_pidA_update(), lock_ctrl_update(), rampFreqText() with a
@@ -133,6 +135,17 @@ const osc = sw => G('calibSigOfOsc')(sw);
   const g2i = P(GEN2, { lock_pidA_sw: 10, lock_pidB_sw: 3 });
   const g2j = P(GEN2, { lock_pidA_sw: 19, lock_pidB_sw: 0 });
   check('1.14b PID inputs (Ramp A, F1o, aux_A, error): nominal', nomAll(g2i, ['pidA_in', 'pidB_in']) && nomAll(g2j, ['pidA_in', 'pidB_in']));
+  // v2.2.18: one-line switch of the PID inputs in1 / in2 / in1-in2 (22 / 23 / 24), pending decision of the user
+  const g2k = P(GEN2, { lock_pidA_sw: 22, lock_pidB_sw: 23 }), g2l = P(GEN2, { lock_pidA_sw: 24, lock_pidB_sw: 11 });
+  check('1.14c PID inputs in1 / in2 (22 / 23), in1-in2 (24), sin_ref (11): nominal (switch off, the rule of 2.2.17)',
+        G('calib_pid_in_calib') === false && nomAll(g2k, ['pidA_in', 'pidB_in']) && nomAll(g2l, ['pidA_in', 'pidB_in']));
+  const sw0 = ctx.calib_pid_in_calib;
+  ctx.calib_pid_in_calib = true;   // the other position of the one-line switch (as lock_in+pid_plus)
+  const sw1 = [S(g2k, 'pidA_in'), S(g2k, 'pidB_in'), S(g2l, 'pidA_in'), S(g2l, 'pidB_in'), S(g2i, 'pidA_in')];
+  ctx.calib_pid_in_calib = sw0;
+  check('1.14e switch calib_pid_in_calib = true: PID input in1 -> IN1 LV 1.14665 c 0, in2 -> 1.14637 c 6, in1-in2 -> mean, sin_ref / others nominal',
+        sw1[0].k === 1.14665 && sw1[0].c === 0 && sw1[0].kind === 'input' && sw1[1].k === 1.14637 && sw1[1].c === 6 &&
+        sw1[2].kind === 'mean' && sw1[3].kind === 'nom' && sw1[4].kind === 'nom', JSON.stringify(sw1.map(x => x.kind)));
   check('1.15 selectors: scope 1 in1, 4 ctrl_A, 6 ramp_A, 8 pidA_in, 22 (Xo) int; lock trig 12 in1, 14 in1_in2, 10 ramp_A, 0 int',
         osc(1) === 'in1' && osc(4) === 'ctrl_A' && osc(6) === 'ramp_A' && osc(8) === 'pidA_in' && osc(22) === 'int' &&
         G('calibSigOfTrig')(12) === 'in1' && G('calibSigOfTrig')(14) === 'in1_in2' && G('calibSigOfTrig')(10) === 'ramp_A' && G('calibSigOfTrig')(0) === 'int');
@@ -140,34 +153,49 @@ const osc = sw => G('calibSigOfOsc')(sw);
 }
 
 // ---- 2. same table as the controller (src/sig_scale.h) -----------------------------------------------------------
-{
+// sw: position of the one-line switch of the PID inputs (C: -DRP_SIG_PID_IN_CALIB=sw, page: calib_pid_in_calib)
+function dumpCompare(sw) {
   let out = null, why = '';
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sigscale_'));
   try {
     const exe = path.join(tmp, 'dump');
-    cp.execFileSync('gcc', ['-Wall', '-Werror', '-I' + srcDir, '-o', exe, path.join(__dirname, 'sig_scale_dump.c'),
-                          path.join(srcDir, 'calib.c'), '-lm'], { stdio: 'pipe' });
+    cp.execFileSync('gcc', ['-Wall', '-Werror', '-I' + srcDir].concat(sw === null ? [] : ['-DRP_SIG_PID_IN_CALIB=' + sw]).concat(
+                          ['-o', exe, path.join(__dirname, 'sig_scale_dump.c'), path.join(srcDir, 'calib.c'), '-lm']), { stdio: 'pipe' });
     out = cp.execFileSync(exe, { encoding: 'utf8' });
   } catch(e) { why = String(e.message).split('\n')[0]; }
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch(e) {}
-  if(out === null) check('2.0 gcc + test/sig_scale_dump.c', false, why);
-  else {
-    let bad = 0, cnt = 0, first = '';
-    const kinds = { input: 0, mean: 1, out: 2, nom: 3 };
-    for(const line of out.trim().split('\n')) {
-      const v = line.trim().split(/\s+/).map(Number);
-      const p = P(v[0] ? GEN2 : GEN1, { gain_ch1: v[2], gain_ch2: v[3], prb_att_ch1: v[4], prb_att_ch2: v[5], lock_out1_sw: v[6],
-                                         lock_out2_sw: v[7], lock_pidA_sw: v[8], lock_pidB_sw: v[9], lock_signal_sw: v[13] });
-      const s = S(p, v[1] === 30 ? 'lockin' : v[1] === 31 ? 'in1_in2' : osc(v[1]));
-      cnt++;
-      // full scales: the C stores them as V * 2^32 / 100 (rounded): relative 1e-6
-      if(!(Math.abs(s.k - v[10]) <= 1e-6 * v[10] + 1e-7) || s.c !== v[11] || kinds[s.kind] !== v[12]) {
-        bad++;
-        if(!first) first = line + ' -> page ' + JSON.stringify(s);
-      }
+  if(out === null) return { err: why };
+  let bad = 0, cnt = 0, first = '', cswitch = null;
+  const kinds = { input: 0, mean: 1, out: 2, nom: 3 };
+  const save = ctx.calib_pid_in_calib;
+  for(const line of out.trim().split('\n')) {
+    const v = line.trim().split(/\s+/).map(Number);
+    cswitch = v[14];
+    if(sw !== null) ctx.calib_pid_in_calib = !!sw;
+    const p = P(v[0] ? GEN2 : GEN1, { gain_ch1: v[2], gain_ch2: v[3], prb_att_ch1: v[4], prb_att_ch2: v[5], lock_out1_sw: v[6],
+                                       lock_out2_sw: v[7], lock_pidA_sw: v[8], lock_pidB_sw: v[9], lock_signal_sw: v[13] });
+    const s = S(p, v[1] === 30 ? 'lockin' : v[1] === 31 ? 'in1_in2' : osc(v[1]));
+    ctx.calib_pid_in_calib = save;
+    cnt++;
+    // full scales: the C stores them as V * 2^32 / 100 (rounded): relative 1e-6
+    if(!(Math.abs(s.k - v[10]) <= 1e-6 * v[10] + 1e-7) || s.c !== v[11] || kinds[s.kind] !== v[12]) {
+      bad++;
+      if(!first) first = line + ' -> page ' + JSON.stringify(s);
     }
-    check('2.1 page = controller (sig_scale.h) for ' + cnt + ' cases (Gen1 / Gen2, random settings, scope signals, lock-in displays, in1-in2)',
-          cnt === 800 && bad === 0, bad ? bad + ' differ, e.g. ' + first : '');
+  }
+  return { cnt, bad, first, cswitch };
+}
+{
+  const r0 = dumpCompare(null);
+  if(r0.err !== undefined) check('2.0 gcc + test/sig_scale_dump.c', false, r0.err);
+  else {
+    check('2.1 page = controller (sig_scale.h) for ' + r0.cnt + ' cases (Gen1 / Gen2, random settings, scope signals, lock-in displays, in1-in2, PID inputs 0 .. 24)',
+          r0.cnt === 800 && r0.bad === 0, r0.bad ? r0.bad + ' differ, e.g. ' + r0.first : '');
+    check('2.2 one-line switch of the PID inputs in the same position in the page and in the C (calib_pid_in_calib = RP_SIG_PID_IN_CALIB = 0)',
+          r0.cswitch === (G('calib_pid_in_calib') ? 1 : 0) && r0.cswitch === 0, 'C ' + r0.cswitch + ', page ' + G('calib_pid_in_calib'));
+    const r1 = dumpCompare(1);
+    check('2.3 the other position of the switch (C -DRP_SIG_PID_IN_CALIB=1, page calib_pid_in_calib = true): page = controller for ' + r1.cnt + ' cases',
+          r1.err === undefined && r1.cnt === 800 && r1.bad === 0 && r1.cswitch === 1, r1.err || (r1.bad ? r1.bad + ' differ, e.g. ' + r1.first : ''));
   }
 }
 

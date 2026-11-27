@@ -16,7 +16,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Oscilloscope+lock-in+PID (v2.2.17)</title>
+  <title>Oscilloscope+lock-in+PID (v2.2.18)</title>
   <link href="../assets/bootstrap-3.0.0/css/bootstrap.css" rel="stylesheet" type="text/css">
   <link href="../assets/style.css?6" rel="stylesheet" type="text/css">
   <script src="../assets/bootstrap-3.0.0/js/jquery.js"></script>
@@ -2632,11 +2632,27 @@
   }
 
   function format_oom(num,unit="&nbsp;",pre=3){
+      // Bug 11 (testAgent, lock_in+pid_harmonic 2.3.33-75, 2026-11-26): never exponential notation in a label. pre (the
+      // digits of the integer of the FPGA, from display_update()) can be less than the digits of the integer part of the
+      // value: Lock-in input in2 with Channel 2 HV (x20), F2 = 97 counts = 115.7 uV with pre = 2 gave "1.2e+2 uV". Now at
+      // least the digits of the integer part (115.7 -> "116 uV"), also when the rounding reaches the next decade
+      // (99.96 -> "100.0"); not finite: "---"; the prefixes are limited to p .. T.
+      num = Number(num);
+      if(!isFinite(num)) return "---&nbsp;" + unit;
       var oom = num==0 ? 0 : Math.floor(  Math.log10(Math.abs(num))/3) ;
+      oom = Math.max(-4, Math.min(4, oom));
       var val = num/Math.pow(10,3*oom);
-      pre=Math.max(2,pre);
-      var txt = val.toPrecision(pre)+"&nbsp;"+units[oom.toString()] + unit;
-      return txt;
+      pre = Math.max(2, Math.min(21, Math.round(Number(pre)) || 3));
+      // 999.9999 rounds to 1000 (1 kHz: T = 0.99999.. ms gave "1.00e+3 us"): next prefix (lock_in+pid_plus 2.0.0)
+      if(Math.abs(Number(val.toPrecision(pre))) >= 1000 && units[(oom+1).toString()] !== undefined) {
+        oom += 1;
+        val  = num/Math.pow(10,3*oom);
+      }
+      if(val != 0) pre = Math.min(21, Math.max(pre, Math.floor(Math.log10(Math.abs(val))) + 1));
+      var txt = val.toPrecision(pre);
+      while(/e/.test(txt) && pre < 21) txt = val.toPrecision(++pre);
+      if(/e/.test(txt)) txt = (Math.abs(val) < 1 ? 0 : val).toFixed(0);   // (below 1e-18 or above 1e33: not reached)
+      return txt+"&nbsp;"+units[oom.toString()] + unit;
   }
 
   function set_bar(dispname,val) {
@@ -3373,20 +3389,27 @@
   //  - everything else (error, Xo .. sqFo and signal_i traces, PID inputs and set points, Ramp A / B, PID A / B out,
   //    aux_A / aux_B, references routed or not, square refs): NOMINAL factory conversion, 8192 counts = 1 V, c = 0, on
   //    every board ('nom'). So ctrl = ramp + PID out holds in counts, not exactly in volts.
+  //  - PID inputs in1 / in2 / in1-in2 (lock_pidA_sw / lock_pidB_sw 22 / 23 / 24): nominal (lock_in+pid_plus and the
+  //    Dual give them the input calibration). PENDING DECISION of the user: ONE-LINE SWITCH calib_pid_in_calib below
+  //    (the controller has the same switch: RP_SIG_PID_IN_CALIB of src/sig_scale.h; both must be changed together,
+  //    test/calib_display_sim.js checks it) (v2.2.18).
   // (Build 34: the DAC scale for the whole output chain and routed references, the mean input factor for the internal
   // signals.) Differences / amplitudes (mVpp, Amp. p-p) use k only. Raw Mode (lock_osc_raw_mode): the labels show the
   // integers ("counts"), no scale, no offset. A voltage typed with units (V, mV) is converted with the scale of its
   // signal in both modes; a number without units is the integer as it is.
   // Without the calib_* params (older controller, node sims): nominal values, 8192 counts = 1 V, offsets 0.
+  var calib_pid_in_calib = false;   // ONE-LINE SWITCH: true = PID inputs in1 / in2 / in1-in2 with the input calibration
   var calib_nominal = { calib_in1_lv: 1, calib_in1_hv: 20, calib_in2_lv: 1, calib_in2_hv: 20,
                         calib_in1_offs_lv: 0, calib_in1_offs_hv: 0, calib_in2_offs_lv: 0, calib_in2_offs_hv: 0,
                         calib_out1_fs: 1, calib_out2_fs: 1, calib_out1_offs: 0, calib_out2_offs: 0 };
   // lock_oscA_sw / lock_oscB_sw -> signal (20 square ref (bin), 21 signal_i, 22.. Xo .. sqFo: 'int')
   var calib_osc_sig = ['zero', 'in1', 'in2', 'int', 'ctrl_A', 'ctrl_B', 'ramp_A', 'ramp_B', 'pidA_in', 'pidB_in',
                        'pidA_out', 'pidB_out', 'sin_ref', 'cos_ref', 'cos_1f', 'cos_2f', 'cos_3f', 'sq_ref', 'sq_quad', 'sq_phas'];
-  // lock_pidA_sw / lock_pidB_sw (0 error, 1..8 Xo .. sqFo, 9 signal_i: 'int')
+  // lock_pidA_sw / lock_pidB_sw (0 error, 1..8 Xo .. sqFo, 9 signal_i: 'int'); 22 in1, 23 in2, 24 in1-in2: see
+  // calib_pid_in_calib
   var calib_pid_sig = { 10: 'ramp_A', 11: 'sin_ref', 12: 'cos_ref', 13: 'cos_1f', 14: 'cos_2f', 15: 'cos_3f', 16: 'sq_ref',
                         17: 'sq_quad', 18: 'sq_phas', 19: 'aux_A' };
+  var calib_pid_in_sig = { 22: 'in1', 23: 'in2', 24: 'in1_in2' };
   // lock_lock_trig_sw (0 error, 1..8 Xo .. sqFo, 9 signal_i: 'int')
   var calib_trig_sig = { 10: 'ramp_A', 11: 'aux_A', 12: 'in1', 13: 'in2', 14: 'in1_in2', 15: 'pidA_out' };
   // lock_signal_sw (input of the lock-in) -> signal (only in1, in2, in1-in2 matter: the others are nominal)
@@ -3406,7 +3429,11 @@
     return v;
   }
   function calibSigOfOsc(sw) { sw = Math.round(Number(sw)); return (sw >= 0 && sw < calib_osc_sig.length) ? calib_osc_sig[sw] : 'int'; }
-  function calibSigOfPid(sw) { return calib_pid_sig[Math.round(Number(sw))] || 'int'; }
+  function calibSigOfPid(sw) {
+    sw = Math.round(Number(sw));
+    if(calib_pid_in_calib && calib_pid_in_sig[sw]) return calib_pid_in_sig[sw];
+    return calib_pid_sig[sw] || 'int';
+  }
   function calibSigOfTrig(sw) { return calib_trig_sig[Math.round(Number(sw))] || 'int'; }
   function calibSigOfOut(dac, sw) {
     var s = calib_out_sig[Math.round(Number(sw))];
@@ -3427,7 +3454,7 @@
   function calibSigScale(p, sig) {
     p = p || {};
     var raw = !!Number(p.lock_osc_raw_mode), lockin = false;
-    if(sig === 'pidA_in') sig = calibSigOfPid(p.lock_pidA_sw);   // (all nominal: kept for clarity)
+    if(sig === 'pidA_in') sig = calibSigOfPid(p.lock_pidA_sw);   // (all nominal unless calib_pid_in_calib)
     if(sig === 'pidB_in') sig = calibSigOfPid(p.lock_pidB_sw);
     if(sig === 'lockin') { sig = calib_signal_sig[Math.round(Number(p.lock_signal_sw))] || 'int'; lockin = true; }
     if(sig === 'in1' || sig === 'in2') {
@@ -7545,7 +7572,7 @@
       <a id="btn_exit" class="pull-left" href="/index.html"><span class="glyphicon glyphicon-chevron-left" title="Exit" alt="Exit"></span></a>
       <img class="logo pull-left" src="../assets/images/logo_white.png">
       <!-- v2.2.17: #calib_warn: calibration of the board not recognised (src/calib.c, read-only param calib_status), see calibWarn() -->
-      <h2 class="page-title">Oscilloscope+Lock-in+PID (v2.2.17) <small id="calib_warn" style="display:none; color:#ffcc66;"></small></h2>
+      <h2 class="page-title">Oscilloscope+Lock-in+PID (v2.2.18) <small id="calib_warn" style="display:none; color:#ffcc66;"></small></h2>
     </div>
   </div>
   <div class="container">

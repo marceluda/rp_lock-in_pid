@@ -14,7 +14,8 @@ the use of the App, its instruments and some suggested applications.
 
 ## Version 2.2.x (Ecosystem 2.0)
 
-Current version: **2.2.17** (branch `master`; package `archive/lock_in+pid-2.2.17-34-devbuild`).
+Current version: **2.2.18** (branch `master`; package `archive/lock_in+pid-2.2.18-37-devbuild`, not tested on a board yet; the last
+released one is 2.2.17, package `archive/lock_in+pid-2.2.17-36-devbuild`).
 
 This version is **based on the 0.2.x series (v0.2.4), but with the FPGA design built in Vivado 2020.1**,
 using the project structure of [RedPitaya-FPGA](https://github.com/RedPitaya/RedPitaya-FPGA)
@@ -87,6 +88,10 @@ Since 2026-10-15 the branch `master` holds the 2.x series; the 0.2.x series (FPG
   The volts shown (scope traces, Measure, mV labels, voltages typed) use the calibration of each input / output with
   Raw Mode off; Raw Mode shows the plain integers everywhere (build 34, [doc/Usage.md](doc/Usage.md#volts-in-the-display-calibration-v2217)).
   Same FPGA. See the [CHANGELOG](CHANGELOG.md).
+- 2.2.18: the lock-in displays never use exponential notation (bug 11: in2 in HV showed `1.2e+2 uV` for 116 µV), and a
+  one-line switch for the scale of the PID inputs fed directly by in1 / in2 / in1-in2 (`RP_SIG_PID_IN_CALIB` in
+  `src/sig_scale.h` and `calib_pid_in_calib` in the page, default nominal as 2.2.17; `lock_in+pid_plus` uses the input
+  calibration there). Same FPGA.
 - See the [CHANGELOG](CHANGELOG.md).
 
 ![Ramp Controller of v2.2.16: tab freq (100 Hz triangle, Amp. p-p 8000) and Lock osc. screen: the scope on Scan floor with the window 0 … T/2 = 4.992 ms (the rise of Ramp A, red; in1, blue, is the signal of the bench)](.README/ramp_controller_lock_osc_screen_v2.2.16.jpg)
