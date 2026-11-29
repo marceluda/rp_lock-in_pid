@@ -194,6 +194,10 @@ function makeEnv(server) {
   // v2.3.23: plot_epoch (Reset zoom) of the page, used by sendParams()
   if(js.includes('var plot_epoch = 0')) code += 'var plot_epoch = 0, plot_epoch_post = false;\n';
   code += '\n' + (js.indexOf('// [FORCEX BEGIN]') >= 0 ? js.slice(js.indexOf('// [FORCEX BEGIN]'), js.indexOf('// [FORCEX END]')) : '') + '\n';   // v2.2.16 (plus 2.2.0-rc4): [FORCEX] (sendParams())
+  // v2.2.19: [LUA DATA] block of the page (appDataPost() of postParamsChunks() / probeApp(): POST <App>/data, /data on 404/405);
+  // absent in older pages (they call $.ajax directly). The mocked $.ajax answers any POST, whatever its url.
+  { const lb = js.indexOf('// [LUA DATA BEGIN]'), le = js.indexOf('// [LUA DATA END]');
+    if(lb >= 0 && le > lb) code += "\nvar root_url = (typeof root_url === 'undefined') ? '' : root_url;\n" + js.slice(lb, le) + '\n'; }
   code += ['unsentChanges', 'loadParams', 'updateTimeUnits', 'isParamChanged', 'splitParams', 'postParamsChunks', 'sendParams',
            'postEnd', 'sendableValue', 'isSendable', 'hasRealChange', 'lockStatus', 'lockSetBtn', 'lock_status_display']
           .map(fnSrc).join('\n');

@@ -1,6 +1,6 @@
 # Internal structure
 
-How `lock_in+pid` v2.2.16 (branch `master`) is built: the three layers (web page, server, FPGA), how they talk, and how the
+How `lock_in+pid` v2.2.19 (branch `master`) is built: the three layers (web page, server, FPGA), how they talk, and how the
 instruments are connected inside the FPGA. Registers: [FPGA.md](FPGA.md). Specifications: [App.md](App.md).
 Source tree and build: [Devel.md](Devel.md).
 
@@ -33,8 +33,10 @@ flowchart LR
     PY["py/*.py<br/>(hugo.py, lock_from_registers.py, ...)"]
     F["FPGA<br/>fpga.bit.bin"]
   end
-  B -- "GET/POST /data (JSON)<br/>/bazaar, /get_client_id" --> N
+  B -- "GET /data (JSON)<br/>/bazaar, /get_client_id" --> N
   N --> C
+  B -- "POST /lock_in+pid/data (v2.2.19)" --> L["nginx: lua/data.lua"]
+  L -- "FFI rp_lua_data()" --> C
   P -- "SSH (paramiko)" --> PY
   C -- "/dev/mem (mmap)" --> F
   PY -- "/dev/mem (mmap)" --> F
@@ -58,8 +60,29 @@ flowchart LR
 |---|---|---|---|
 | `/bazaar?start=lock_in+pid` / `?stop=` | GET | page at start / Restart | start the App (controller + FPGA) / stop the loaded App |
 | `/data` | GET | page, polling | parameters (JSON `datasets.params`) and the two scope traces (`datasets.signals`, 1024 points) |
-| `/data` | POST | page, on each change | changed parameters only, in chunks of at most 600 bytes, with retries (Ecosystem 2.0 hangs with large bodies; `CHANGELOG.md` 0.2.3) |
+| `/lock_in+pid/data` | POST | page, on each change and its probe of the loaded App (`probeApp()`) | **v2.2.19.** Same JSON as `POST /data`; served by `lua/data.lua` (see below), no connection left open. The page still sends only the changed parameters in chunks of at most 600 bytes, with retries |
+| `/data` | POST | only as a fallback, when `/lock_in+pid/data` answers 404/405 (nginx not restarted after installing the App); old clients | the Ecosystem handler (rp_module), as before v2.2.19: changed parameters only, in chunks of at most 600 bytes, with retries (Ecosystem 2.0 hangs with large bodies; `CHANGELOG.md` 0.2.3) |
 | `/get_client_id`, `/set_client_id` | GET/POST | page | claim the board like the factory Apps; detect another client |
+
+**`POST <App>/data` (v2.2.19; port of lock_in+pid_harmonic 2.3.34, variant L of `reportes/portar_fix_nginx_masters.md`,
+Apps folder).** The location `= /lock_in+pid/data` of `nginx.conf` runs `lua/data.lua` in the nginx worker (same thread as
+the rp_module, no new thread nor lock): it takes the App id from the URI, reads the body with `ngx.req.read_body()`
+(lua-nginx-module finalizes the request, so no fd is left, unlike `POST /data`), checks that this App is the one the
+rp_module runs (`rp_module_ctx.app.id` of the rp_module, exported by nginx, read through the head `log, init_func,
+exit_func, desc_func, id`, common to 0.95 / 2.00-35 / 2025.2), gets its `controllerhf.so` with
+`dlopen(RTLD_NOW | RTLD_NOLOAD)` and checks that its `rp_app_init` is the `app.init_func` the module loaded (a `.so`
+only still mapped after the App list of the menu is never called). Otherwise it answers status ERROR with `app.id` =
+the running App ('' if none, or if this App runs from another instance); without `rp_module_ctx` it answers 404 (the
+clients then use `POST /data`). Then it calls `rp_lua_data()` of `src/lua_data.c` through LuaJIT FFI and `dlclose()`s
+its reference. `rp_lua_data()` parses `datasets.params` (`src/lua_json.c`), calls `rp_set_params()` and answers
+`rp_get_params()` with the numbers printed as cJSON, i.e. the answer of `POST /data`. Its signature
+`const char *rp_lua_data(const char *body, int len)` and the typedef name `lpjs_rp_lua_data_fn` of `data.lua` are
+**frozen** for every App (ffi.cdef declarations are shared by all the Apps in a worker, the first one wins). In the page
+the `[LUA DATA]` block (`appDataPost()`, l. 124-164) sends the POST of `probeApp()` (l. 3091) and
+`postParamsChunks()` (l. 6161) to `app_data_url` and, on 404/405, the same body to `post_url` (`/data`), which it
+keeps using until the next `probeApp()` (`app_data_mode` 'app' / 'root'). `lua_data.c`, `lua_json.c` / `.h`,
+`lua/data.lua` and the `[LUA DATA]` block are the same in every lock-in App (`lockin-transport-common v1`, canonical
+copy in `rp_lock-in_pid_h`, checked / copied with its `resources/sync_transport.sh`): do not edit them here.
 
 The page keeps the parameters received from the server (`params.orig`), the edited ones (`params.local`) and
 the unsent changes, and sends only what changed. Read-only values (lock-in outputs, `lock_lock_status`,

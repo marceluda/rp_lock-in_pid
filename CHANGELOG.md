@@ -1,6 +1,47 @@
 
 # Devbuild  changes
 
+## v2.2.19 - 2026-11-29 - POST <App>/data: the fd leak of POST /data in nginx fixed (Lua endpoint; port of lock_in+pid_harmonic 2.3.34; C controller + web page + nginx.conf, FPGA unchanged)
+
+Every `POST /data` (the params sent by the page, its probe of the loaded App)
+left its connection open in the nginx worker of the board until the worker died (1 fd per POST, also on OS 2.07;
+`reportes/nginx_close_wait.md`, `nginx_close_wait_faseB.md`, Apps folder): the `rp_module` of the Ecosystem never
+finalizes those requests. Fix: variant **L** of `reportes/portar_fix_nginx_masters.md`, the same as `lock_in+pid_harmonic`
+2.3.34 (`rp_lock-in_pid_h` `3a5f7c1` + `02423fe`, board test PASS on OS 2.07 and 2.04-35 for its build 77). GET /data
+(polling) does not leak and is unchanged; the App keeps running when the tab is closed, as before.
+
+- ADDED `location = /lock_in+pid/data` in `nginx.conf` -> `lua/data.lua` (LuaJIT FFI, in the nginx worker) -- the first Lua location of this App:
+  reads the body with `ngx.req.read_body()` (the request is finalized: no fd left), calls `rp_lua_data()` of the
+  `controllerhf.so` only if this App is the one the rp_module runs (`rp_module_ctx`: `app.id` and `app.init_func`; a
+  `.so` only still mapped after the App list of the menu is never called) through `dlopen(RTLD_NOW | RTLD_NOLOAD)`
+  (never a second copy). Same JSON in and out as POST /data; with another App running it answers status ERROR and that
+  App's id ('' if none); a body that is not JSON gets status ERROR; more than `PARAMS_NUM` params, status ERROR "Too many
+  parameters", nothing applied; without `rp_module_ctx`, HTTP 404 (the clients then use POST /data).
+- ADDED the sources **common to the lock-in Apps** (`lockin-transport-common v1`, canonical copy in `rp_lock-in_pid_h`,
+  copied with its `resources/sync_transport.sh --apply`; do not edit them here): `src/lua_data.c` (frozen FFI signature
+  `const char *rp_lua_data(const char *body, int len)`), `src/lua_json.c` / `lua_json.h` (symbols hidden), `lua/data.lua`
+  (rev 1.1, App id from the URI) and the `[LUA DATA]` block of `index.html`. App id of the C answers:
+  `-DLUA_DATA_APP_ID` = the App folder (`src/Makefile`).
+- CHANGED page: `probeApp()` and `postParamsChunks()` POST through `appDataPost()` ([LUA DATA]) to `<App>/data`; if it
+  answers **404/405** (App installed and nginx not restarted, or an older install) the same body goes to `/data` as
+  before, and so do the next POSTs until the next `probeApp()` (page load, Retry, Restart). Timeouts and other errors are
+  not a fallback. Timeout of the probe 6 s (`app_data_probe_timeout`). Force X, claim / cautious mode, chunks of 600 B,
+  deferred sends: unchanged.
+- No Python client to change: this repo has no HTTP client (`resources/remote_control/control_hugo.py` goes over ssh
+  and only GETs `bazaar?start=` on the board; `py/` runs on the board through `/dev/mem`).
+- Packaging (`Makefile`): `lua/` in `target/`, `make upload` and `upload_app.sh`. The zip / tar.gz take only the entries of
+  the App (`lock_in+pid`, `resources`, `upload_app.sh`, `CHANGELOG.md`, `README.md`), not `*`; `pkg_check` stops the build
+  if `target/` holds anything else; `make tar` also writes `archive/<package>.md5` (md5 of every file of the package).
+  **After installing, restart nginx** (`systemctl restart redpitaya_nginx`) so that it reads the new location; until
+  then the page use `/data` (and leak) but work.
+- Tests: `test/lua_data_test.py` (39 checks; C1-C7, the checks of control_finn.py, skipped: no HTTP client; host build of `lua_data.c` + `lua_json.c` +
+  `test/lua_api_mock.c`, loaded / unloaded by `test/rp_module_mock.c`);
+  `test/lua_data_page_sim.js` (26 checks; the page of 2.2.18 fails 22). The harnesses of `lock_capture_ui_sim`,
+  `lock_ctrl_ui_sim`, `osc_presets_sim` and `config_load_window_sim` load [LUA DATA]; `auto_set_c_sim` defines the id.
+  All the other sims and C tests pass.
+- `controllerhf.so` rebuilt; FPGA unchanged. Package `lock_in+pid-2.2.19-38-devbuild` (not tested on a board yet; guide in
+  `reportes/`, Apps folder).
+
 ## v2.2.18 - 2026-11-26 - Bug 11: no exponential notation in the lock-in displays; switch of the PID inputs in1 / in2 / in1-in2 (web page + display rule of the controller; FPGA unchanged)
 
 - FIXED **bug 11** (found by testAgent in the board test of `lock_in+pid_harmonic` 2.3.33-75): with *Lock-in input*

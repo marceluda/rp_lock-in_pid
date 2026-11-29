@@ -166,6 +166,10 @@ function makeEnv(init, ls) {
     'config_storage_key', 'config_storage_old_key'].map(varSrc).join('\n');
   code += '\nvar plot_epoch = 0, plot_epoch_post = false, server_scope_gen = null;\n';
   code += '\n' + (js.indexOf('// [FORCEX BEGIN]') >= 0 ? js.slice(js.indexOf('// [FORCEX BEGIN]'), js.indexOf('// [FORCEX END]')) : '') + '\n';   // v2.2.16 (plus 2.2.0-rc4): [FORCEX] (sendParams())
+  // v2.2.19: [LUA DATA] block of the page (appDataPost() of postParamsChunks() / probeApp(): POST <App>/data, /data on 404/405);
+  // absent in older pages (they call $.ajax directly). The mocked $.ajax answers any POST, whatever its url.
+  { const lb = js.indexOf('// [LUA DATA BEGIN]'), le = js.indexOf('// [LUA DATA END]');
+    if(lb >= 0 && le > lb) code += "\nvar root_url = (typeof root_url === 'undefined') ? '' : root_url;\n" + js.slice(lb, le) + '\n'; }
   code += 'var params = {original:null, local:null, storage: []};\nvar post_max_bytes = 600;\nvar post_inflight = 0, last_post_end = 0;\n' +
           'var set_trigger_val = false, plot_time_units = null, update_timer = null, datasets = [];\n';
   const ct = (js.match(/config_params_txts = [\s\S]*?;\n/) || [''])[0];

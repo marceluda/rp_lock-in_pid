@@ -14,8 +14,9 @@ the use of the App, its instruments and some suggested applications.
 
 ## Version 2.2.x (Ecosystem 2.0)
 
-Current version: **2.2.18** (branch `master`; package `archive/lock_in+pid-2.2.18-37-devbuild`, not tested on a board yet; the last
-released one is 2.2.17, package `archive/lock_in+pid-2.2.17-36-devbuild`).
+Current version: **2.2.19** (branch `master`; package `archive/lock_in+pid-2.2.19-38-devbuild`, not tested on a board yet; the last
+released one is 2.2.17, package `archive/lock_in+pid-2.2.17-36-devbuild`). After installing it, restart nginx
+(`systemctl restart redpitaya_nginx`) so that the endpoint `/lock_in+pid/data` exists.
 
 This version is **based on the 0.2.x series (v0.2.4), but with the FPGA design built in Vivado 2020.1**,
 using the project structure of [RedPitaya-FPGA](https://github.com/RedPitaya/RedPitaya-FPGA)
@@ -92,6 +93,10 @@ Since 2026-10-15 the branch `master` holds the 2.x series; the 0.2.x series (FPG
   one-line switch for the scale of the PID inputs fed directly by in1 / in2 / in1-in2 (`RP_SIG_PID_IN_CALIB` in
   `src/sig_scale.h` and `calib_pid_in_calib` in the page, default nominal as 2.2.17; `lock_in+pid_plus` uses the input
   calibration there). Same FPGA.
+- 2.2.19 (port of lock_in+pid_harmonic 2.3.34): **the POSTs no longer leave connections open in the nginx of the board**
+  (each `POST /data` of the Ecosystem left one until nginx was restarted; after ~1000 the web server stopped answering).
+  The page posts to the App's own endpoint `/lock_in+pid/data` (Lua, same JSON), and falls back to `/data`
+  only if it is not there. See [doc/Remote.md](doc/Remote.md#the-post-data-interface-of-the-ecosystem). Same FPGA; not tested on a board yet.
 - See the [CHANGELOG](CHANGELOG.md).
 
 ![Ramp Controller of v2.2.16: tab freq (100 Hz triangle, Amp. p-p 8000) and Lock osc. screen: the scope on Scan floor with the window 0 … T/2 = 4.992 ms (the rise of Ramp A, red; in1, blue, is the signal of the bench)](.README/ramp_controller_lock_osc_screen_v2.2.16.jpg)

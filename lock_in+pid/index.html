@@ -16,7 +16,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Oscilloscope+lock-in+PID (v2.2.18)</title>
+  <title>Oscilloscope+lock-in+PID (v2.2.19)</title>
   <link href="../assets/bootstrap-3.0.0/css/bootstrap.css" rel="stylesheet" type="text/css">
   <link href="../assets/style.css?6" rel="stylesheet" type="text/css">
   <script src="../assets/bootstrap-3.0.0/js/jquery.js"></script>
@@ -120,6 +120,48 @@
   var get_url = root_url + '/data';
   var post_url = root_url + '/data';
   var upload_url = root_url + '/upload_gen_ch';  // The channel number is added automatically
+
+  // [LUA DATA BEGIN] lockin-transport-common v1 -- canonical copy: rp_lock-in_pid_h/lock_in+pid_harmonic/index.html.
+  // Do not edit this block in other Apps: edit the canonical one and run rp_lock-in_pid_h/resources/sync_transport.sh.
+  // (First in lock_in+pid_harmonic 2.3.34.) The POSTs of params (probeApp(), postParamsChunks()) go to POST <App>/data
+  // (location of nginx.conf, lua/data.lua -> rp_lua_data() of src/lua_data.c): same JSON in and out as POST /data, but no connection left open in
+  // the nginx worker (each POST /data of the rp_module leaves one, reportes/nginx_close_wait.md). If <App>/data answers
+  // 404/405 (App installed and nginx not restarted, so its nginx.conf is not read; or an older install) the POST goes to
+  // /data (post_url) as before, and so do the next ones (app_data_mode 'root') until appDataReset() (probeApp()).
+  // GET /data (polling) does not leak and is unchanged. Needs root_url, app_id, post_url and jQuery.
+  var app_data_url = root_url + '/' + app_id + '/data';
+  var app_data_probe_timeout = 6000;     // Milliseconds. The first Lua request after an nginx restart took ~3.5 s (testAgent, 3.0.0)
+  var app_data_mode = null;              // null: not known yet; 'app': <App>/data answers; 'root': it does not (404/405), POST /data
+  var app_data_root_posts = 0;           // POST /data made (each one leaves an fd open in nginx): console / tests
+  function appDataReset() { app_data_mode = null; }
+  // POST body (a JSON string) to <App>/data, or to /data (see above). Resolves with the answer (as $.ajax().done()),
+  // rejects with (xhr, status) as $.ajax().fail(). timeout: of each request.
+  function appDataPost(body, timeout) {
+    var dfd = $.Deferred();
+    function viaRoot() {
+      app_data_root_posts++;
+      $.ajax({ type: 'POST', url: post_url, data: body, timeout: timeout, cache: false })
+      .done(function(d) { dfd.resolve(d); })
+      .fail(function(xhr, status) { dfd.reject(xhr, status); });
+    }
+    if(app_data_mode === 'root') {
+      viaRoot();
+      return dfd.promise();
+    }
+    $.ajax({ type: 'POST', url: app_data_url, data: body, timeout: timeout, cache: false })
+    .done(function(d) { app_data_mode = 'app'; dfd.resolve(d); })
+    .fail(function(xhr, status) {
+      if(xhr && (xhr.status == 404 || xhr.status == 405)) {
+        app_data_mode = 'root';
+        console.warn('appDataPost: ' + app_data_url + ' answered ' + xhr.status +
+                     ' (restart nginx after installing the App): POST /data instead (it leaves an fd open in nginx)');
+        viaRoot();
+      }
+      else dfd.reject(xhr, status);
+    });
+    return dfd.promise();
+  }
+  // [LUA DATA END]
 
   var update_interval = 50;              // Update interval for PC, milliseconds
   var update_interval_mobdev = 500;      // Update interval for mobile devices, milliseconds
@@ -3042,11 +3084,15 @@
   // (rp_sig_len uninitialized in rp_data_get_signals + stub rp_get_signals). POST /data with no params is safe
   // (stubs rp_set_params/rp_get_params) and returns app.id. Resolves with the loaded app id, '' if no App is
   // loaded, or null if there was no (usable) answer.
+  // v2.2.19 (port of lock_in+pid_harmonic 2.3.34): through appDataPost() ([LUA DATA]): POST <App>/data, which leaves no
+  // fd open in nginx. It answers the id of the loaded App (ours: status OK; another one or none: status ERROR, app.id
+  // that App / ''), as POST /data. POST /data only if <App>/data answers 404/405. appDataReset(): page load and Retry /
+  // Restart check the endpoint again.
   function probeApp() {
     var dfd = $.Deferred();
     post_inflight++;
-    $.ajax({ type: 'POST', url: post_url, data: JSON.stringify({ datasets: { params: {} } }),
-             timeout: post_chunk_timeout, cache: false })
+    appDataReset();
+    appDataPost(JSON.stringify({ datasets: { params: {} } }), app_data_probe_timeout)
     .done(function(d) { postEnd(); dfd.resolve(d && d.app ? (d.app.id || '') : null); })   // '' = no App loaded
     .fail(function() { postEnd(); dfd.resolve(null); });
     return dfd.promise();
@@ -6112,13 +6158,8 @@
 
     function postNext() {
       post_inflight++;
-      $.ajax({
-        type: 'POST',
-        url: post_url,
-        data: JSON.stringify({ datasets: { params: chunks[i] } }),
-        timeout: timeout,
-        cache: false
-      })
+      // v2.2.19: POST <App>/data (no fd left open in nginx), /data if it is not there ([LUA DATA] appDataPost())
+      appDataPost(JSON.stringify({ datasets: { params: chunks[i] } }), timeout)
       .done(function(dresult) {
         postEnd();
         i++;
@@ -7572,7 +7613,7 @@
       <a id="btn_exit" class="pull-left" href="/index.html"><span class="glyphicon glyphicon-chevron-left" title="Exit" alt="Exit"></span></a>
       <img class="logo pull-left" src="../assets/images/logo_white.png">
       <!-- v2.2.17: #calib_warn: calibration of the board not recognised (src/calib.c, read-only param calib_status), see calibWarn() -->
-      <h2 class="page-title">Oscilloscope+Lock-in+PID (v2.2.18) <small id="calib_warn" style="display:none; color:#ffcc66;"></small></h2>
+      <h2 class="page-title">Oscilloscope+Lock-in+PID (v2.2.19) <small id="calib_warn" style="display:none; color:#ffcc66;"></small></h2>
     </div>
   </div>
   <div class="container">

@@ -293,6 +293,10 @@ function race(name, page, cfg, exp_s) {
              'server_ro_keys'].map(varSrc).join('\n');
   src += fns.map(f => fnSrc(f, !opt.includes(f))).join('\n');
   src += '\n' + (js.indexOf('// [FORCEX BEGIN]') >= 0 ? js.slice(js.indexOf('// [FORCEX BEGIN]'), js.indexOf('// [FORCEX END]')) : '');   // v2.2.16 (plus 2.2.0-rc4): xWindowLocal() of sendParams()
+  // v2.2.19: [LUA DATA] block of the page (appDataPost() of postParamsChunks() / probeApp(): POST <App>/data, /data on 404/405);
+  // absent in older pages (they call $.ajax directly). The mocked $.ajax answers any POST, whatever its url.
+  { const lb = js.indexOf('// [LUA DATA BEGIN]'), le = js.indexOf('// [LUA DATA END]');
+    if(lb >= 0 && le > lb) src += "\nvar root_url = (typeof root_url === 'undefined') ? '' : root_url;\n" + js.slice(lb, le) + '\n'; }
   vm.runInContext(src, sb);
 
   sb.localStorage[sb.config_storage_key] = JSON.stringify([ { name: 'c', datetime: '', data: Object.assign({}, cfg) } ]);

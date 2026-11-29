@@ -1,6 +1,6 @@
 # Remote control
 
-How to control `lock_in+pid` **v2.2.16** (branch `master`; nothing of the remote control changed in v2.2.11 … v2.2.16, which change the web page and the scope part of the controller) from a program, without the web page. The registers are described in
+How to control `lock_in+pid` **v2.2.19** (branch `master`; v2.2.19: the first HTTP endpoint of the App, `POST /lock_in+pid/data`, used by the web page, see [below](#the-post-data-interface-of-the-ecosystem)) from a program, without the web page. The registers are described in
 [FPGA.md](FPGA.md); the meaning of each instrument in [App.md](App.md).
 
 - [What exists in this App](#what-exists-in-this-app)
@@ -17,15 +17,15 @@ How to control `lock_in+pid` **v2.2.16** (branch `master`; nothing of the remote
 
 ## What exists in this App
 
-**This App has no HTTP API of its own.** Its `lock_in+pid/nginx.conf` only serves `index.html` with
-`Cache-Control: no-cache`; there are no `/lock_in+pid/lock`, `/osc`, `/calib` endpoints, no `c/lock` / `c/osc`
+**This App has no HTTP API of its own for scripts.** Its `lock_in+pid/nginx.conf` serves `index.html` with
+`Cache-Control: no-cache` and, since v2.2.19, `POST /lock_in+pid/data` (the params of the web page, [below](#the-post-data-interface-of-the-ecosystem)); there are no `/lock_in+pid/lock`, `/osc`, `/calib` endpoints, no `c/lock` / `c/osc`
 tools and no HTTP client (`control_finn.py`), unlike lock_in+pid_harmonic v2.3.15+. What exists:
 
 | Way | Where it runs | Status |
 |---|---|---|
 | Python scripts of `lock_in+pid/py/` (`hugo.py` and the scripts built on it) | **on the Red Pitaya**, through SSH | the supported way for scripts; `lock_from_registers.py` tested on 2.0 |
 | `resources/remote_control/control_hugo.py` | on a computer: runs the scripts of `py/` through SSH (`paramiko`) | **deprecated**, kept for specific cases; adapted to the lock control of v2.2.6, not re-tested on 2.0 |
-| `POST /data` of the Ecosystem (the interface of the web page) | any computer | possible in principle, not provided nor tested for this App ([below](#the-post-data-interface-of-the-ecosystem)) |
+| `POST /lock_in+pid/data` (v2.2.19) or `POST /data` of the Ecosystem (the interface of the web page) | any computer | possible in principle, not provided nor tested for scripts in this App ([below](#the-post-data-interface-of-the-ecosystem)) |
 
 The App must be **loaded** (FPGA image of this App in the PL, e.g. by opening its page once or with
 `http://rp-XXXXXX.local/bazaar?start=lock_in+pid`). Do not run the scripts while another App is loaded: they
@@ -278,6 +278,25 @@ Ecosystem with lock_in+pid_harmonic ([its Remote.md](https://github.com/marcelud
 - **Every `POST /data` leaves a connection in CLOSE-WAIT in the nginx of the board** (OS 2.04-35); after about 1000 the
   web server stops answering until `systemctl restart redpitaya_nginx`. The web page itself is affected: testAgent
   found ~165 CLOSE-WAIT left on RP2 after the tests of v2.2.6 (`reportes/lock-in_pid.md`).
+
+**v2.2.19: `POST /lock_in+pid/data`** (port of lock_in+pid_harmonic 2.3.34; the first Lua location of this App). The web
+page sends its params (and the probe of the loaded App, `probeApp()`) to this location of `nginx.conf`, which runs
+`lua/data.lua` (LuaJIT FFI) and calls `rp_lua_data()` (`src/lua_data.c`) of the `controllerhf.so` loaded by the
+Ecosystem: the same JSON in and out as `POST /data`, but nginx finalizes the request (**no connection left open**)
+and reads the body whole (no 600 B limit, no problem with headers and body in two TCP segments). Differences with
+`POST /data`: if this App is not the one the Ecosystem runs it answers `status` `ERROR` with `app.id` = the running App
+('' if none) and applies nothing; a body that is not JSON gets `status` `ERROR` with `reason`; more than `PARAMS_NUM`
+params, `ERROR` `Too many parameters`. A script could use it too (same rules as `POST /data` otherwise; not provided nor
+tested for scripts here):
+
+```bash
+curl -s -X POST -d '{"datasets":{"params":{"trig_mode":2}}}' http://rp-XXXXXX.local/lock_in+pid/data
+# {"app":{"id":"lock_in+pid","version":"2.2.19-..."},"datasets":{"params":{..., "trig_mode":2, ...}},"status":"OK"}
+```
+
+It exists only after nginx has read the new `nginx.conf`: **restart nginx after installing the App**
+(`systemctl restart redpitaya_nginx`). Before that (and on 2.2.18 and older) it answers 404 (or 405) and the page uses
+`POST /data` as before (it works, but leaks). `GET /data` (the polling of the page) does not leak and is unchanged.
 
 ## Coexistence with the web page
 

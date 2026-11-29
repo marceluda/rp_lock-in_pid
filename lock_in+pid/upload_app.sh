@@ -128,7 +128,7 @@ else
  
     ssh $RPIP $RPOPTS "${RP_RW} ; rm -rf /opt/redpitaya/www/apps/${APP} ; mkdir -p /opt/redpitaya/www/apps/${APP} "
     echo -e "\n\n---------------------\n\n"
-    scp  ${RPSCP} -r controllerhf.so css js nginx.conf fpga.conf fpga.sh fpga.bit.bin index.html info py red_pitaya.bit  root@${RPIP}:/opt/redpitaya/www/apps/${APP}/
+    scp  ${RPSCP} -r controllerhf.so css js lua nginx.conf fpga.conf fpga.sh fpga.bit.bin index.html info py red_pitaya.bit  root@${RPIP}:/opt/redpitaya/www/apps/${APP}/
     ssh $RPIP $RPOPTS "chmod 755 /opt/redpitaya/www/apps/${APP}/fpga.sh"   # Ecosystem 2.0 runs it with system()
 
 fi
