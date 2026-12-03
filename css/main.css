@@ -856,3 +856,48 @@ h2.anchored .anchor-link:hover {
 .download-badge img {
   vertical-align: middle;
 }
+
+/* Comandos con botón Copiar (_includes/copy-cmd.html, Fast install de TheApp/install/; copia de marceluda.github.io) */
+.copy-cmd {
+  margin: 12px 0 18px;
+}
+.copy-cmd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.copy-cmd-os {
+  font-weight: bold;
+}
+.copy-cmd-btn.copied {
+  color: #3c763d;
+  border-color: #3c763d;
+}
+.copy-cmd-code {
+  margin: 0;
+  padding: 10px 12px;
+  background: #272822;
+  color: #f8f8f2;
+  border: 0;
+  border-radius: 4px;
+  overflow-x: auto;
+  white-space: pre;
+}
+.copy-cmd-code code {
+  color: inherit;
+  background: none;
+  font-size: 14px;
+}
+
+/* Recuadro "suite de Apps" de TheApp/install/ y Derivated/ */
+.apps-suite img {
+  display: block;
+  max-width: 100%;
+  width: 420px;
+  margin: 4px auto 14px;
+  border-radius: 6px;
+}
+.apps-suite .copy-cmd-head {
+  color: inherit;
+}

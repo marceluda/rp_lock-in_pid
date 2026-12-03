@@ -2,16 +2,19 @@
 title: Download and install
 description: Installation in RP
 layout: page
+js:
+  - /js/copy-cmd.js
 ---
 
 # Download application
 
-~~The application comes in 3 flavors (**Default**, **Debug** and **Reload**) and packed in two formats
-(**.zip** for windows users and **.tar.gz** for Linux users). If you don't know what to download, just use
-the Default App in the zip package.~~
-The application has been designed in 3 flavours, but the only one useful in modern Red Pitaya ecosystems is the **Default** one.
+<div class="alert alert-info apps-suite" role="alert" markdown="1">
+![Red Pitaya Apps by marceluda]({{ site.baseurl }}/img/all_apps.png "Red Pitaya Apps by marceluda")
 
-![three_flavors]({{ site.baseurl }}/img/three_flavors.png "three_flavors")
+**Lock-in+PID is part of a whole suite of Red Pitaya Apps** (harmonic, square, high frequency and *plus* lock-ins,
+an oscilloscope and a simulator). You can see all of them at
+[marceluda.github.io/redpitaya/en/](https://marceluda.github.io/redpitaya/en/).
+</div>
 
 Download last release:
 
@@ -63,20 +66,19 @@ The FPGA is built with Vivado 2020.1.
 
 </div>
 
-## The difference between flavors
-
-The application itself is the **Default** flavor.
-
-~~The **Debug** flavor is just the same application but with a more debugging
-info printed all the time in the internal Red Pitaya log files (`/var/log/redpitaya_nginx/*.log`) and is provided
-for testing and development purposes.
-The **Reload flavor** has only one difference with the Default: it doesn't loads the FPGA circuit on App loading
-nor reset any memory reg value. This flavor is useful if you already made an FPGA configuration
-through the Default App, closed the browser and then you want to get control again of that FPGA without resetting
-all the register values.~~
-
-
 # Install App in RedPitaya
+
+<div class="alert alert-info apps-suite" role="alert" markdown="1">
+**Fast install:** a single line in a terminal installs the Apps you choose on your Red Pitaya (newest versions).
+Copy the line for your system, paste it in a terminal and follow the instructions
+(the factory password of `root` is `root`).
+
+{% include copy-cmd.html icon="fa-linux" label="Linux (terminal)" copy="Copy" copied="Copied!" cmd="bash <(curl -fsSL https://marceluda.github.io/redpitaya/install_rp_apps.sh)" %}
+{% include copy-cmd.html icon="fa-windows" label="Windows 10 / 11 (PowerShell)" copy="Copy" copied="Copied!" cmd="irm https://marceluda.github.io/redpitaya/install_rp_apps.ps1 | iex" %}
+</div>
+
+The instructions below are for a **manual installation** of the App.
+
 
 First, you need an already running RedPitaya environment. If you don't know
 how to prepare the device SDCard, just follow the

@@ -32,6 +32,13 @@ Here you can find other works and versions related with this App. Most of them a
 just the same application but with slight modifications.
 
 <div class="alert alert-info" role="alert" markdown="1">
+**All the Red Pitaya Apps** (these and others) are listed at
+[marceluda.github.io/redpitaya/en/](https://marceluda.github.io/redpitaya/en/). That page also has
+[**Fast install**](https://marceluda.github.io/redpitaya/en/#fast-install) instructions: a single line in a terminal
+installs the Apps on your Red Pitaya.
+</div>
+
+<div class="alert alert-info" role="alert" markdown="1">
 **2.x versions:** they were redesigned by porting the original FPGA designs onto the base design of
 RedPitaya-FPGA [Release_2025.2](https://github.com/RedPitaya/RedPitaya-FPGA/releases/tag/Release_2025.2)
 (tag `2.07-48`, branch `origin/Release-2025.2`), which is suitable for the Red Pitaya Ecosystem 2.0.
