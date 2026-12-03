@@ -85,7 +85,7 @@ The source code can be found in the [github rp_lock-in_pid_h repository](https:/
 
 | For | Downloads |
 |-----|-----------|
-| **Ecosystem 2.0** | {% include download-badge.html file="lock_in+pid_harmonic-2.3.33-76-devbuild.tar.gz" label="v2.3.33-76" %} {% include download-badge.html file="lock_in+pid_harmonic-2.3.33-76-devbuild.zip" label="v2.3.33-76" %} |
+| **Ecosystem 2.0** | {% include download-badge.html file="lock_in+pid_harmonic-2.3.35-79-devbuild.tar.gz" label="v2.3.35-79" %} {% include download-badge.html file="lock_in+pid_harmonic-2.3.35-79-devbuild.zip" label="v2.3.35-79" %} |
 | **Ecosystems 0.9x / 1.0** | {% include download-badge.html file="lock_in+pid_harmonic-0.3.11-17-devbuild.tar.gz" label="v0.3.11-17" %} {% include download-badge.html file="lock_in+pid_harmonic-0.3.11-17-devbuild.zip" label="v0.3.11-17" %} |
 
   - All releases are also available in [github](https://github.com/marceluda/rp_lock-in_pid/tree/gh-pages/Derivated)
@@ -121,7 +121,7 @@ The source code can be found in the [github rp_lock-in_pid_plus repository](http
 
 | For | Downloads |
 |-----|-----------|
-| **Ecosystem 2.0** | {% include download-badge.html file="lock_in+pid_plus-2.2.2-22-devbuild.tar.gz" label="v2.2.2-22" %} {% include download-badge.html file="lock_in+pid_plus-2.2.2-22-devbuild.zip" label="v2.2.2-22" %} |
+| **Ecosystem 2.0** | {% include download-badge.html file="lock_in+pid_plus-2.2.4-24-devbuild.tar.gz" label="v2.2.4-24" %} {% include download-badge.html file="lock_in+pid_plus-2.2.4-24-devbuild.zip" label="v2.2.4-24" %} |
 
   - [ChangeLog](https://github.com/marceluda/rp_lock-in_pid_plus/blob/master/CHANGELOG.md) in the [project page](https://github.com/marceluda/rp_lock-in_pid_plus)
 
@@ -144,7 +144,7 @@ The source code can be found in the [github rp_lock-in_pid_sq repository](https:
 
 | For | Downloads |
 |-----|-----------|
-| **Ecosystem 2.0** | {% include download-badge.html file="lock_in+pid_square-2.0.12-23-devbuild.tar.gz" label="v2.0.12-23" %} {% include download-badge.html file="lock_in+pid_square-2.0.12-23-devbuild.zip" label="v2.0.12-23" %} |
+| **Ecosystem 2.0** | {% include download-badge.html file="lock_in+pid_square-2.0.14-25-devbuild.tar.gz" label="v2.0.14-25" %} {% include download-badge.html file="lock_in+pid_square-2.0.14-25-devbuild.zip" label="v2.0.14-25" %} |
 
 
 {% include section-title.html id="lock-in-pid-h-hf" title="Lock-in+PID H HF" %}
@@ -160,7 +160,7 @@ The source code can be found in the [github rp_lock-in_pid_h_hf repository](http
 
 | For | Downloads |
 |-----|-----------|
-| **Ecosystem 2.0** | {% include download-badge.html file="lock_in+pid_harmonic_hf-2.3.23-29-devbuild.tar.gz" label="v2.3.23-29" %} {% include download-badge.html file="lock_in+pid_harmonic_hf-2.3.23-29-devbuild.zip" label="v2.3.23-29" %} |
+| **Ecosystem 2.0** | {% include download-badge.html file="lock_in+pid_harmonic_hf-2.3.25-31-devbuild.tar.gz" label="v2.3.25-31" %} {% include download-badge.html file="lock_in+pid_harmonic_hf-2.3.25-31-devbuild.zip" label="v2.3.25-31" %} |
 | **Ecosystems 0.9x / 1.0** | {% include download-badge.html file="lock_in+pid_harmonic_hf-0.3.9-7-devbuild.tar.gz" label="v0.3.9-7" %} {% include download-badge.html file="lock_in+pid_harmonic_hf-0.3.9-7-devbuild.zip" label="v0.3.9-7" %} |
 
 
@@ -188,7 +188,7 @@ The source code can be found in the [github rp_lock-in_pid_h2 repository](https:
 
 | For | Downloads |
 |-----|-----------|
-| **Ecosystem 2.0** | {% include download-badge.html file="lock_in+pid_harmonic2-2.4.16-31-devbuild.tar.gz" label="v2.4.16-31" %} {% include download-badge.html file="lock_in+pid_harmonic2-2.4.16-31-devbuild.zip" label="v2.4.16-31" %} |
+| **Ecosystem 2.0** | {% include download-badge.html file="lock_in+pid_harmonic2-2.4.18-33-devbuild.tar.gz" label="v2.4.18-33" %} {% include download-badge.html file="lock_in+pid_harmonic2-2.4.18-33-devbuild.zip" label="v2.4.18-33" %} |
 | **Ecosystems 0.9x / 1.0** | {% include download-badge.html file="lock_in+pid_harmonic2-0.4.2-10-devbuild.tar.gz" label="v0.4.2-10" %} {% include download-badge.html file="lock_in+pid_harmonic2-0.4.2-10-devbuild.zip" label="v0.4.2-10" %} |
 
 

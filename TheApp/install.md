@@ -31,7 +31,7 @@ The FPGA is built with Vivado 2020.1.
 
 | For | Downloads |
 |-----|-----------|
-| **Ecosystem 2.0** | {% include download-badge.html file="../../releases/lock_in+pid-2.2.18-37-devbuild.tar.gz" label="v2.2.18-37" %} {% include download-badge.html file="../../releases/lock_in+pid-2.2.18-37-devbuild.zip" label="v2.2.18-37" %} |
+| **Ecosystem 2.0** | {% include download-badge.html file="../../releases/lock_in+pid-2.2.20-39-devbuild.tar.gz" label="v2.2.20-39" %} {% include download-badge.html file="../../releases/lock_in+pid-2.2.20-39-devbuild.zip" label="v2.2.20-39" %} |
 | **Ecosystems 0.9x / 1.0** | {% include download-badge.html file="../../releases/lock_in+pid-0.2.4-11-devbuild.tar.gz" label="v0.2.4-11" %} {% include download-badge.html file="../../releases/lock_in+pid-0.2.4-11-devbuild.zip" label="v0.2.4-11" %} |
 
 <div class="text-center">
