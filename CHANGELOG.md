@@ -1,6 +1,13 @@
 
 # Devbuild  changes
 
+## v2.2.20 - 2026-12-03 - Icon of the App in the App menu of OS 2.07 (info/icon/128|256|512.png)
+
+- FIXED icon of the App in the App menu of Red Pitaya OS 2.07: the menu loads `<App>/info/icon/128.png` (2.04 read
+  `info/icon.png`), so the App was shown without its icon. ADDED `lock_in+pid/info/icon/128.png`, `256.png` and `512.png`,
+  rendered from `resources/logo.svg` with Inkscape (`--export-area-page`); `info/icon.png` kept for OS 2.04 and older.
+  Only the icon and the version changed. Checked in the App menu of RP2 (OS 2.07).
+
 ## v2.2.19 - 2026-11-29 - POST <App>/data: the fd leak of POST /data in nginx fixed (Lua endpoint; port of lock_in+pid_harmonic 2.3.34; C controller + web page + nginx.conf, FPGA unchanged)
 
 Every `POST /data` (the params sent by the page, its probe of the loaded App)
